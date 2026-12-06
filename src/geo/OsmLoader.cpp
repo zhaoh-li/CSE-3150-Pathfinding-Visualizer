@@ -1,0 +1,125 @@
+#include "OsmLoader.h"
+#include <algorithm>
+#include <unordered_set>
+#include <fstream>
+#include <nlohmann/json.hpp>
+
+namespace pf {
+
+std::optional<OsmData> OsmLoader::parse(const std::string& path) {
+
+    // Open the JSON file
+    std::ifstream file(path);
+
+    // Return nothing if the file cannot be opened
+    if (!file.is_open()) {
+        return std::nullopt;
+    }
+
+    try {
+        // Read the JSON contents
+        nlohmann::json jsonData;
+        file >> jsonData;
+
+        // Check that the file has an elements array
+        if (!jsonData.is_object() ||
+            !jsonData.contains("elements") ||
+            !jsonData["elements"].is_array()) {
+            return std::nullopt;
+        }
+
+
+        OsmData result;
+
+        // Go through every element in the JSON file
+    for (const auto& element : jsonData["elements"]) {
+
+        if (element["type"] == "node") {
+            OsmPoint point;
+
+            point.osmId = element["id"].get<long long>();
+            point.pos.lat = element["lat"].get<double>();
+            point.pos.lon = element["lon"].get<double>();
+
+            result.points.push_back(point);
+        }
+
+        else if (element["type"] == "way") {
+
+            // Only process roads with the required information
+            if (!element.contains("nodes") ||
+                !element["nodes"].is_array() ||
+                !element.contains("tags") ||
+                !element["tags"].is_object() ||
+                !element["tags"].contains("highway")) {
+                continue;
+            }
+
+            OsmRoad road;
+
+            // Read the IDs of the nodes forming this road
+            road.pointIds =
+                element["nodes"].get<std::vector<long long>>();
+
+            // Read the road's properties
+            const auto& tags = element["tags"];
+
+            road.type = tags["highway"].get<std::string>();
+            road.name = tags.value("name", std::string{});
+
+            std::string direction = tags.value("oneway", std::string{});
+
+            road.oneWay =
+                direction == "yes" ||
+                direction == "true" ||
+                direction == "1" ||
+                direction == "-1";
+
+            // -1 means traffic runs opposite to the listed node order
+            if (direction == "-1") {
+                std::reverse(road.pointIds.begin(), road.pointIds.end());
+            }
+
+            result.roads.push_back(road);
+        }
+    }
+
+    std::unordered_set<long long> nodeIds;
+
+    // Collect every valid geographical node ID
+    for (const auto& point : result.points) {
+        nodeIds.insert(point.osmId);
+    }
+
+    // Create a new collection for valid roads only
+    std::vector<OsmRoad> validRoads;
+
+    for (const auto& road : result.roads) {
+        bool isValid = true;
+
+        // Check that every referenced node exists
+        for (long long id : road.pointIds) {
+            if (nodeIds.count(id) == 0) {
+                isValid = false;
+                break;
+            }
+        }
+
+        // Keep the road only if all its nodes exist
+        if (isValid) {
+            validRoads.push_back(road);
+        }
+    }
+
+    // Replace the original roads with valid roads
+    result.roads.swap(validRoads);
+
+        return result;
+
+
+    } catch (const nlohmann::json::exception&) {
+        return std::nullopt;
+    }
+}
+
+}
