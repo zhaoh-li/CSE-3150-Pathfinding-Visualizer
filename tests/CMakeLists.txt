@@ -13,7 +13,12 @@ pf_test(test_contracts
 pf_test(test_core     SOURCES test_core.cpp     DEPS pf_core)                    # A
 # pf_test(test_problems SOURCES test_problems.cpp DEPS pf_problems)                # B
 # pf_test(test_gen      SOURCES test_gen.cpp      DEPS pf_gen pf_editor)           # D
-# pf_test(test_geo      SOURCES test_geo.cpp      DEPS pf_geo pf_io)               # E
+pf_test(test_geo      SOURCES test_geo.cpp      DEPS pf_geo pf_io)
+
+set_tests_properties(test_geo PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+)
+               # E
 # console_demo is a program to run by hand, not a test (A + D start it in week 1):
 # add_executable(console_demo console_demo.cpp)
 # target_link_libraries(console_demo PRIVATE pf_core pf_gen pf_problems)
