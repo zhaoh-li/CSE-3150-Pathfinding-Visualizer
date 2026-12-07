@@ -1,7 +1,5 @@
-# Owner: D. Add each new .cpp to SOURCES in the week your TODO file schedules it,
-# e.g. SOURCES Map.cpp Generator.cpp
-# While SOURCES is empty, this folder builds as a header-only library.
+# Owner: D
 pf_library(pf_gen
-    SOURCES
+    SOURCES Map.cpp Generator.cpp
     DEPS pf_core
 )
