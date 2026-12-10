@@ -2,6 +2,6 @@
 # e.g. SOURCES Problem.cpp
 # While SOURCES is empty, this folder builds as a header-only library.
 pf_library(pf_problems
-    SOURCES
+    SOURCES Problem.cpp
     DEPS pf_core
 )
