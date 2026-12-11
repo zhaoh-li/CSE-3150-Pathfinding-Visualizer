@@ -23,11 +23,6 @@ static void testStraightLine() {
     assert(!bfs.step());                     // step() after finishing stays false
 }
 
-int main() {
-    testStraightLine();
-    std::cout << "test_core: all passed\n";
-}
-
 // 0 -> 1, node 2 is cut off
 static void testUnreachable() {
     Graph g;
@@ -63,4 +58,12 @@ static void testInvalidIds() {
     assert(findPath(bfs, g, 0, -1).empty());
     assert(findPath(bfs, g, 0, 99).empty());
     assert((findPath(bfs, g, 0, 1) == Path{0, 1}));   // start() again resets everything
+}
+
+int main() {
+    testStraightLine();
+    testUnreachable();
+    testStartEqualsGoal();
+    testInvalidIds();
+    std::cout << "test_core: all passed\n";
 }
