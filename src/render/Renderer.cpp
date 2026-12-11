@@ -1,5 +1,6 @@
 #include "Renderer.h"
 
+#include "Colors.h"
 #include "Layout.h"
 #include "raymath.h"
 #include <algorithm>
@@ -7,15 +8,6 @@
 namespace pf {
 
 namespace {
-// Terrain colors (see the color table in the UI plan)
-constexpr Color kGrass{120, 190, 110, 255};
-constexpr Color kMud{140, 100, 60, 255};
-constexpr Color kWater{70, 130, 200, 255};
-constexpr Color kWall{35, 35, 40, 255};
-constexpr Color kStart{40, 200, 80, 255};
-constexpr Color kGoal{220, 50, 50, 255};
-constexpr Color kGridLine{0, 0, 0, 45};
-
 constexpr float kMinZoom = 0.25f;
 constexpr float kMaxZoom = 4.0f;
 constexpr float kGridLineZoom = 2.0f;        // grid lines only once zoomed in this far

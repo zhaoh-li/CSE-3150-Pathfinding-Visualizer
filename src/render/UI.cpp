@@ -1,0 +1,77 @@
+#include "UI.h"
+
+#include "Colors.h"
+#include "Layout.h"
+#include "imgui.h"
+
+namespace pf {
+
+namespace {
+ImVec4 toImGui(Color c) {
+    return ImVec4(c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, c.a / 255.0f);
+}
+
+// One row of the legend: a small color square and its label
+void legendItem(const char* label, Color c) {
+    ImGui::ColorButton(label, toImGui(c),
+                       ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop |
+                           ImGuiColorEditFlags_AlphaPreview,
+                       ImVec2(14, 14));
+    ImGui::SameLine();
+    ImGui::TextUnformatted(label);
+}
+}  // namespace
+
+UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& algorithmNames) {
+    // Buttons are one-frame events: clear them before reading this frame's clicks
+    settings_.newMap = settings_.reset = settings_.stepOnce = false;
+
+    ImGui::SetNextWindowPos(ImVec2(static_cast<float>(kMapW), 0.0f));
+    ImGui::SetNextWindowSize(ImVec2(static_cast<float>(kPanelW), static_cast<float>(kWindowH)));
+    ImGui::Begin("Pathfinding Visualizer", nullptr,
+                 ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+
+    ImGui::SeparatorText("Algorithm");
+    if (ImGui::BeginCombo("##algorithm", settings_.algorithm.c_str())) {
+        for (const std::string& name : algorithmNames) {
+            const bool selected = (name == settings_.algorithm);
+            if (ImGui::Selectable(name.c_str(), selected)) settings_.algorithm = name;
+            if (selected) ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
+
+    ImGui::SeparatorText("Playback");
+    if (ImGui::Button(settings_.playing ? "Pause" : "Play", ImVec2(80, 0)))
+        settings_.playing = !settings_.playing;
+    ImGui::SameLine();
+    if (ImGui::Button("Step", ImVec2(80, 0))) settings_.stepOnce = true;
+    ImGui::SameLine();
+    if (ImGui::Button("Reset", ImVec2(80, 0))) settings_.reset = true;
+    ImGui::SliderFloat("Steps / sec", &settings_.speed, 1.0f, 200.0f, "%.0f",
+                       ImGuiSliderFlags_Logarithmic);
+
+    ImGui::SeparatorText("Map");
+    if (ImGui::Button("New map", ImVec2(-1, 0))) settings_.newMap = true;
+
+    ImGui::SeparatorText("Stats");
+    ImGui::Text("Cost:           %.0f", static_cast<double>(stats.pathCost));
+    ImGui::Text("Nodes expanded: %d", stats.nodesExpanded);
+    ImGui::Text("Path length:    %d", stats.pathLength);
+
+    ImGui::SeparatorText("Legend");
+    legendItem("Grass (cost 1)", kGrass);
+    legendItem("Mud (cost 3)", kMud);
+    legendItem("Water (cost 5)", kWater);
+    legendItem("Wall", kWall);
+    legendItem("Start", kStart);
+    legendItem("Goal", kGoal);
+    legendItem("Frontier", kFrontier);
+    legendItem("Visited", kVisited);
+    legendItem("Path", kPathColor);
+
+    ImGui::End();
+    return settings_;
+}
+
+}

@@ -1,5 +1,6 @@
 #pragma once
 #include "Renderer.h"
+#include "UI.h"
 #include "core/Graph.h"
 #include "gen/Generator.h"
 #include "gen/Map.h"
@@ -21,6 +22,8 @@ private:
     GridGraph graph_{0, 0};                        // W1
     std::unique_ptr<MapGenerator> generator_;      // W1
     Renderer renderer_;                            // W1
+    UI ui_;                                        // W1
+    UI::Settings settings_;                        // W1  the panel's choices from the last frame
     NodeId start_ = -1, goal_ = -1;                // W1  fixed corners in W1, clicks from W2
     unsigned seed_ = 1;                            // W1  each new map uses the next seed
 };

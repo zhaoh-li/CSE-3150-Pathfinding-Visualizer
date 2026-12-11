@@ -1,6 +1,8 @@
 #include "App.h"
 
+#include "Colors.h"
 #include "Layout.h"
+#include "core/Algorithm.h"
 #include "imgui.h"
 #include "raylib.h"
 #include "rlImGui.h"
@@ -47,11 +49,22 @@ void App::handleInput() {
     if (!overPanel) renderer_.updateCamera();
 }
 
-void App::update() {}
+void App::update() {
+    if (settings_.newMap) newGridMap();
+    // Temporary (until part 5 wires up the search): log the other controls to check they respond
+    if (settings_.reset) TraceLog(LOG_INFO, "UI: Reset");
+    if (settings_.stepOnce) TraceLog(LOG_INFO, "UI: Step");
+    static bool lastPlaying = false;
+    static std::string lastAlgorithm;
+    if (settings_.playing != lastPlaying) TraceLog(LOG_INFO, "UI: %s", settings_.playing ? "Play" : "Pause");
+    if (settings_.algorithm != lastAlgorithm) TraceLog(LOG_INFO, "UI: algorithm = %s", settings_.algorithm.c_str());
+    lastPlaying = settings_.playing;
+    lastAlgorithm = settings_.algorithm;
+}
 
 void App::draw() {
     BeginDrawing();
-    ClearBackground(Color{30, 30, 36, 255});       // the map area's background
+    ClearBackground(kMapBackground);
 
     renderer_.beginWorld();                        // map space, clipped to the map area
     renderer_.drawMap(map_);
@@ -59,13 +72,7 @@ void App::draw() {
     renderer_.endWorld();
 
     rlImGuiBegin();
-    // The control panel: pinned to the right edge, full height, can't be moved or resized.
-    ImGui::SetNextWindowPos(ImVec2(static_cast<float>(kMapW), 0.0f));
-    ImGui::SetNextWindowSize(ImVec2(static_cast<float>(kPanelW), static_cast<float>(kWindowH)));
-    ImGui::Begin("Pathfinding Visualizer", nullptr,
-                 ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
-    ImGui::TextDisabled("Controls arrive in the next parts.");
-    ImGui::End();
+    settings_ = ui_.draw(RunStats{}, PathfinderFactory::names());   // the search's stats arrive in part 5
     rlImGuiEnd();
 
     EndDrawing();
