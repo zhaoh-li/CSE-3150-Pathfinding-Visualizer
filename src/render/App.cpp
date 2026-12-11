@@ -7,10 +7,19 @@
 
 namespace pf {
 
+namespace {
+// 60 x 45 cells at 16 px fill the 960 x 720 map area exactly
+constexpr int kMapCols = 60;
+constexpr int kMapRows = 45;
+}  // namespace
+
 void App::run() {
     InitWindow(kWindowW, kWindowH, "Pathfinding Visualizer");
     SetTargetFPS(60);
     rlImGuiSetup(true);                            // true = ImGui's dark theme
+
+    generator_ = std::make_unique<RandomWallGenerator>();
+    newGridMap();
 
     while (!WindowShouldClose()) {
         handleInput();
@@ -22,6 +31,16 @@ void App::run() {
     CloseWindow();
 }
 
+void App::newGridMap() {
+    map_ = generator_->generate(kMapCols, kMapRows, seed_++);
+    // Week 1: start and goal are the fixed inside corners, always open
+    map_.set(1, 1, Terrain::Grass);
+    map_.set(kMapCols - 2, kMapRows - 2, Terrain::Grass);
+    graph_ = map_.toGraph();
+    start_ = graph_.id(1, 1);
+    goal_ = graph_.id(kMapCols - 2, kMapRows - 2);
+}
+
 void App::handleInput() {}
 
 void App::update() {}
@@ -29,6 +48,12 @@ void App::update() {}
 void App::draw() {
     BeginDrawing();
     ClearBackground(Color{30, 30, 36, 255});       // the map area's background
+
+    // The map only draws inside the map area, never under the panel
+    BeginScissorMode(0, 0, kMapW, kWindowH);
+    renderer_.drawMap(map_);
+    renderer_.drawMarkers(graph_, start_, goal_);
+    EndScissorMode();
 
     rlImGuiBegin();
     // The control panel: pinned to the right edge, full height, can't be moved or resized.
