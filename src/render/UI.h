@@ -1,0 +1,29 @@
+#pragma once
+#include "core/RunStats.h"
+#include <string>
+#include <vector>
+
+namespace pf {
+
+// What the status line shows
+enum class SearchStatus { Ready, Running, Paused, Found, NoRoute };   // W1
+
+// The ImGui side panel (right edge). Returns what the user chose this frame.
+class UI {
+public:
+    struct Settings {
+        std::string algorithm = "Dijkstra";                        // W1  falls back to names()[0] if missing
+        float speed  = 30.0f;                                      // W1  steps per second
+        bool  newMap = false, reset = false, playing = false, stepOnce = false;   // W1
+    };
+    Settings draw(const RunStats& stats,
+                  const std::vector<std::string>& algorithmNames);   // W1
+    void setPlaying(bool playing) { settings_.playing = playing; }         // the app pauses when a search ends
+    void setAlgorithm(const std::string& name) { settings_.algorithm = name; }   // shows the fallback, if used
+    void setStatus(SearchStatus status) { status_ = status; }                    // set each frame before draw()
+private:
+    Settings settings_;      // what persists between frames; the one-frame flags are cleared each frame
+    SearchStatus status_ = SearchStatus::Ready;
+};
+
+}

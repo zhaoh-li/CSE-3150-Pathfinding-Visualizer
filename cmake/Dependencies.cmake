@@ -8,6 +8,7 @@ include(FetchContent)
 FetchContent_Declare(
     nlohmann_json
     URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 FetchContent_MakeAvailable(nlohmann_json)
 
@@ -27,25 +28,19 @@ if(PF_BUILD_GRAPHICS)
     FetchContent_Declare(
         imgui
         GIT_REPOSITORY https://github.com/ocornut/imgui.git
-        GIT_TAG v1.91.5
+        GIT_TAG v1.92.9b
         GIT_SHALLOW TRUE
     )
-    FetchContent_GetProperties(imgui)
-    if(NOT imgui_POPULATED)
-        FetchContent_Populate(imgui)
-    endif()
+    FetchContent_MakeAvailable(imgui)   # no CMakeLists of its own: this only downloads it
 
     # rlImGui (connects ImGui to raylib; no CMake of its own either)
-    # TODO(C): replace "main" with a fixed commit hash once the build works on every machine.
+    # Pinned to a fixed commit (rlImGui has no release tags), so every machine builds the same code.
     FetchContent_Declare(
         rlimgui
         GIT_REPOSITORY https://github.com/raylib-extras/rlImGui.git
-        GIT_TAG main
+        GIT_TAG 5c17e70e98ae9f50ca94bdcad0e3b3536b46a203
     )
-    FetchContent_GetProperties(rlimgui)
-    if(NOT rlimgui_POPULATED)
-        FetchContent_Populate(rlimgui)
-    endif()
+    FetchContent_MakeAvailable(rlimgui) # no CMakeLists of its own: this only downloads it
 
     # One library holding ImGui + rlImGui, linked by src/render only.
     add_library(pf_imgui STATIC
