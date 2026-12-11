@@ -1,0 +1,60 @@
+#include "Problem.h"
+#include "core/FindPath.h"
+#include <utility>
+
+namespace pf {
+
+void Problem::setStops(std::vector<NodeId> stops) {
+    stops_ = std::move(stops);
+}
+
+void Problem::setPathfinder(std::unique_ptr<Pathfinder> pf) {
+    pf_ = std::move(pf);
+}
+
+std::string WaypointProblem::name() const {
+    return "Waypoints";
+}
+
+ProblemResult WaypointProblem::solve(const Graph& g) {
+    ProblemResult result;
+
+    // No pathfinder or no stops
+    if (!pf_ || stops_.empty()) {
+        return result;
+    }
+
+    // Only one stop
+    if (stops_.size() == 1) {
+        result.legs.push_back(Path{stops_[0]});
+        return result;
+    }
+
+    // Visit each stop in order
+    for (std::size_t i = 1; i < stops_.size(); ++i) {
+        NodeId start = stops_[i - 1];
+        NodeId goal = stops_[i];
+
+        // Repeated stop
+        if (start == goal) {
+            result.legs.push_back(Path{start});
+            continue;
+        }
+
+        // Find the path using the selected algorithm
+        Path path = findPath(*pf_, g, start, goal);
+
+        // Discard all legs if a stop is unreachable
+        if (path.empty()) {
+            return ProblemResult{};
+        }
+
+        // Store the cost and path
+        result.totalCost += pf_->stats().pathCost;
+        result.legs.push_back(std::move(path));
+    }
+
+    return result;
+}
+
+}
