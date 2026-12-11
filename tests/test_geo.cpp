@@ -2,6 +2,7 @@
 #include <iostream>
 #include <nlohmann/json.hpp>
 #include <unordered_set>
+#include <filesystem>
 #include <fstream>
 #include <unordered_map>
 #include <unordered_set>
@@ -96,15 +97,21 @@ int main() {
     assert(invalidTypes == 0);
 
 
+    // Test files go in the system temp folder, so the test works from any build folder
+    const std::string invalidPath =
+        (std::filesystem::temp_directory_path() / "invalid_osm.json").string();
+    const std::string missingNodePath =
+        (std::filesystem::temp_directory_path() / "missing_node_osm.json").string();
+
     {
         // Create a deliberately broken JSON file
-        std::ofstream file("build/invalid_osm.json");
+        std::ofstream file(invalidPath);
         file << "{\"elements\": [";
     }
 
     // Try to read the broken file
     auto invalidMap = pf::OsmLoader::parse(
-        "build/invalid_osm.json"
+        invalidPath
     );
 
     // The parser should reject it
@@ -115,7 +122,7 @@ int main() {
 
 
     {
-        std::ofstream file("build/missing_node_osm.json");
+        std::ofstream file(missingNodePath);
 
         file << R"({
             "elements": [
@@ -140,7 +147,7 @@ int main() {
     }
 
     auto testMap = pf::OsmLoader::parse(
-        "build/missing_node_osm.json"
+        missingNodePath
     );
 
     assert(testMap.has_value());
