@@ -55,9 +55,22 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
     if (ImGui::Button("New map", ImVec2(-1, 0))) settings_.newMap = true;
 
     ImGui::SeparatorText("Stats");
-    ImGui::Text("Cost:           %.0f", static_cast<double>(stats.pathCost));
+    switch (status_) {
+        case SearchStatus::Ready:   ImGui::TextDisabled("Ready: press Play or Step"); break;
+        case SearchStatus::Running: ImGui::TextColored(toImGui(kFrontier), "Running..."); break;
+        case SearchStatus::Paused:  ImGui::TextColored(toImGui(kFrontier), "Paused"); break;
+        case SearchStatus::Found:   ImGui::TextColored(toImGui(kStart), "Finished: path found"); break;
+        case SearchStatus::NoRoute: ImGui::TextColored(toImGui(kGoal), "Finished: no route"); break;
+    }
+    const bool found = (status_ == SearchStatus::Found);    // cost and length only mean something then
     ImGui::Text("Nodes expanded: %d", stats.nodesExpanded);
-    ImGui::Text("Path length:    %d", stats.pathLength);
+    if (found) {
+        ImGui::Text("Path cost:      %.0f", static_cast<double>(stats.pathCost));
+        ImGui::Text("Path length:    %d steps", stats.pathLength);
+    } else {
+        ImGui::TextDisabled("Path cost:      -");
+        ImGui::TextDisabled("Path length:    -");
+    }
 
     ImGui::SeparatorText("Legend");
     legendItem("Grass (cost 1)", kGrass);

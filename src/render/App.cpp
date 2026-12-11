@@ -74,6 +74,13 @@ void App::pausePlayback() {
     ui_.setPlaying(false);
 }
 
+SearchStatus App::searchStatus() const {
+    if (!pf_) return SearchStatus::Ready;
+    if (searchDone_) return pf_->path().empty() ? SearchStatus::NoRoute : SearchStatus::Found;
+    if (settings_.playing) return SearchStatus::Running;
+    return pf_->stats().nodesExpanded > 0 ? SearchStatus::Paused : SearchStatus::Ready;
+}
+
 void App::handleInput() {
     // The camera only reacts when the mouse is over the map, not over the panel
     const bool overPanel = ImGui::GetIO().WantCaptureMouse || GetMouseX() >= kMapW;
@@ -119,6 +126,7 @@ void App::draw() {
     renderer_.endWorld();
 
     rlImGuiBegin();
+    ui_.setStatus(searchStatus());
     settings_ = ui_.draw(pf_ ? pf_->stats() : RunStats{}, PathfinderFactory::names());
     rlImGuiEnd();
 

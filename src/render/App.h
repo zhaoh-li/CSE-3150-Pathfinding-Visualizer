@@ -21,6 +21,7 @@ private:
     void restartSearch();                          // W1  new pathfinder for the chosen algorithm, paused at the start
     void finishSearch();                           // W1  the search ended: mark it done and pause
     void pausePlayback();                          // W1  stop playing (the search itself stays as it is)
+    SearchStatus searchStatus() const;             // W1  for the panel's status line
 
     Map map_;                                      // W1
     GridGraph graph_{0, 0};                        // W1
@@ -32,7 +33,8 @@ private:
     std::unique_ptr<Pathfinder> pf_;               // W1
     bool searchDone_ = false;                      // W1  step() returned false
     float stepBudget_ = 0.0f;                      // W1  steps owed at the chosen speed (time accumulator)
-    unsigned seed_ = 1;                            // W1  each new map uses the next seed
+    unsigned seed_ = 2;                            // W1  each new map uses the next seed (seed 1 walls
+                                                   //     off the goal, a poor first map)
 };
 
 }
