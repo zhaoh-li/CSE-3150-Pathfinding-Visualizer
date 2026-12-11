@@ -17,5 +17,6 @@ set_tests_properties(test_geo PROPERTIES
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
 )
 # console_demo is a program to run by hand, not a test (A + D start it in week 1):
-# add_executable(console_demo console_demo.cpp)
-# target_link_libraries(console_demo PRIVATE pf_core pf_gen pf_problems)
+add_executable(console_demo console_demo.cpp)
+target_link_libraries(console_demo PRIVATE pf_core pf_gen pf_problems)
+pf_warnings(console_demo)
