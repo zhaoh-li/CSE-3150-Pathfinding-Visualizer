@@ -34,17 +34,21 @@ std::optional<OsmData> OsmLoader::parse(const std::string& path) {
         // Go through every element in the JSON file
     for (const auto& element : jsonData["elements"]) {
 
-        if (element["type"] == "node") {
+        // value() and at() report a missing field as an error the catch below handles;
+        // element["x"] on a missing field would abort the program instead
+        const std::string type = element.value("type", std::string{});
+
+        if (type == "node") {
             OsmPoint point;
 
-            point.osmId = element["id"].get<long long>();
-            point.pos.lat = element["lat"].get<double>();
-            point.pos.lon = element["lon"].get<double>();
+            point.osmId = element.at("id").get<long long>();
+            point.pos.lat = element.at("lat").get<double>();
+            point.pos.lon = element.at("lon").get<double>();
 
             result.points.push_back(point);
         }
 
-        else if (element["type"] == "way") {
+        else if (type == "way") {
 
             // Only process roads with the required information
             if (!element.contains("nodes") ||
