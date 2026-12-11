@@ -1,6 +1,7 @@
 #pragma once
 #include "Renderer.h"
 #include "UI.h"
+#include "core/Algorithm.h"
 #include "core/Graph.h"
 #include "gen/Generator.h"
 #include "gen/Map.h"
@@ -17,6 +18,9 @@ private:
     void update();                                 // W1
     void draw();                                   // W1
     void newGridMap();                             // W1  generator -> map_ -> graph_
+    void restartSearch();                          // W1  new pathfinder for the chosen algorithm, paused at the start
+    void finishSearch();                           // W1  the search ended: mark it done and pause
+    void pausePlayback();                          // W1  stop playing (the search itself stays as it is)
 
     Map map_;                                      // W1
     GridGraph graph_{0, 0};                        // W1
@@ -25,6 +29,9 @@ private:
     UI ui_;                                        // W1
     UI::Settings settings_;                        // W1  the panel's choices from the last frame
     NodeId start_ = -1, goal_ = -1;                // W1  fixed corners in W1, clicks from W2
+    std::unique_ptr<Pathfinder> pf_;               // W1
+    bool searchDone_ = false;                      // W1  step() returned false
+    float stepBudget_ = 0.0f;                      // W1  steps owed at the chosen speed (time accumulator)
     unsigned seed_ = 1;                            // W1  each new map uses the next seed
 };
 

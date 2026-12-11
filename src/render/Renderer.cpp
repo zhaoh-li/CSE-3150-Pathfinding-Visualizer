@@ -39,6 +39,21 @@ void Renderer::drawMap(const Map& m) {
     }
 }
 
+void Renderer::drawSearch(const Graph& g, const Pathfinder& pf) {
+    // Translucent overlay per node, so the terrain underneath still shows
+    for (NodeId id = 0; id < g.nodeCount(); ++id) {
+        Color c;
+        switch (pf.state(id)) {
+            case NodeState::Frontier: c = kFrontier; break;
+            case NodeState::Visited:  c = kVisited; break;
+            case NodeState::Path:     c = kPathColor; break;
+            default:                  continue;            // unvisited: no overlay
+        }
+        const Node& n = g.node(id);                        // grid nodes sit at x, y = their cell
+        DrawRectangleV(Vector2{n.x * cellSize_, n.y * cellSize_}, Vector2{cellSize_, cellSize_}, c);
+    }
+}
+
 void Renderer::drawMarkers(const GridGraph& g, NodeId start, NodeId goal) {
     // Inset squares, so a thin edge of the terrain still shows around them
     const float inset = cellSize_ * 0.15f;

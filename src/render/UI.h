@@ -15,6 +15,8 @@ public:
     };
     Settings draw(const RunStats& stats,
                   const std::vector<std::string>& algorithmNames);   // W1
+    void setPlaying(bool playing) { settings_.playing = playing; }         // the app pauses when a search ends
+    void setAlgorithm(const std::string& name) { settings_.algorithm = name; }   // shows the fallback, if used
 private:
     Settings settings_;      // what persists between frames; the one-frame flags are cleared each frame
 };

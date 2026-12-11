@@ -7,12 +7,22 @@
 #include "raylib.h"
 #include "rlImGui.h"
 
+#include <algorithm>
+
 namespace pf {
 
 namespace {
 // 60 x 45 cells at 16 px fill the 960 x 720 map area exactly
 constexpr int kMapCols = 60;
 constexpr int kMapRows = 45;
+
+// The single place a pathfinder is created. If the name doesn't exist, fall back to the
+// first algorithm in the factory instead of crashing. (Week 2: setWeight() goes here too.)
+std::unique_ptr<Pathfinder> makePathfinder(const std::string& name) {
+    std::unique_ptr<Pathfinder> pf = PathfinderFactory::create(name);
+    if (!pf) pf = PathfinderFactory::create(PathfinderFactory::names().front());
+    return pf;
+}
 }  // namespace
 
 void App::run() {
@@ -22,6 +32,7 @@ void App::run() {
 
     generator_ = std::make_unique<RandomWallGenerator>();
     newGridMap();
+    restartSearch();
 
     while (!WindowShouldClose()) {
         handleInput();
@@ -43,6 +54,26 @@ void App::newGridMap() {
     goal_ = graph_.id(kMapCols - 2, kMapRows - 2);
 }
 
+void App::restartSearch() {
+    pf_ = makePathfinder(settings_.algorithm);
+    pf_->start(graph_, start_, goal_);
+    searchDone_ = false;
+    stepBudget_ = 0.0f;
+    settings_.algorithm = pf_->name();             // keep the panel in sync if the fallback was used
+    ui_.setAlgorithm(pf_->name());
+}
+
+void App::finishSearch() {
+    searchDone_ = true;
+    pausePlayback();
+}
+
+void App::pausePlayback() {
+    stepBudget_ = 0.0f;
+    settings_.playing = false;
+    ui_.setPlaying(false);
+}
+
 void App::handleInput() {
     // The camera only reacts when the mouse is over the map, not over the panel
     const bool overPanel = ImGui::GetIO().WantCaptureMouse || GetMouseX() >= kMapW;
@@ -50,16 +81,31 @@ void App::handleInput() {
 }
 
 void App::update() {
-    if (settings_.newMap) newGridMap();
-    // Temporary (until part 5 wires up the search): log the other controls to check they respond
-    if (settings_.reset) TraceLog(LOG_INFO, "UI: Reset");
-    if (settings_.stepOnce) TraceLog(LOG_INFO, "UI: Step");
-    static bool lastPlaying = false;
-    static std::string lastAlgorithm;
-    if (settings_.playing != lastPlaying) TraceLog(LOG_INFO, "UI: %s", settings_.playing ? "Play" : "Pause");
-    if (settings_.algorithm != lastAlgorithm) TraceLog(LOG_INFO, "UI: algorithm = %s", settings_.algorithm.c_str());
-    lastPlaying = settings_.playing;
-    lastAlgorithm = settings_.algorithm;
+    // A new map, Reset, or a different algorithm restarts the search, paused at the start.
+    if (settings_.newMap) {
+        pf_.reset();                               // drop the old search before its graph is replaced
+        newGridMap();
+        restartSearch();
+        pausePlayback();
+        return;
+    }
+    if (settings_.reset || settings_.algorithm != pf_->name()) {
+        restartSearch();
+        pausePlayback();
+        return;
+    }
+
+    if (settings_.playing) {
+        if (searchDone_) restartSearch();          // Play on a finished search runs it again
+        // Owe speed x frame-time steps; cap the debt so one slow frame can't run a huge burst
+        stepBudget_ = std::min(stepBudget_ + GetFrameTime() * settings_.speed, settings_.speed * 0.25f + 1.0f);
+        while (stepBudget_ >= 1.0f) {
+            stepBudget_ -= 1.0f;
+            if (!pf_->step()) { finishSearch(); break; }
+        }
+    } else if (settings_.stepOnce && !searchDone_) {
+        if (!pf_->step()) finishSearch();          // exactly one node per click
+    }
 }
 
 void App::draw() {
@@ -68,11 +114,12 @@ void App::draw() {
 
     renderer_.beginWorld();                        // map space, clipped to the map area
     renderer_.drawMap(map_);
+    if (pf_) renderer_.drawSearch(graph_, *pf_);
     renderer_.drawMarkers(graph_, start_, goal_);
     renderer_.endWorld();
 
     rlImGuiBegin();
-    settings_ = ui_.draw(RunStats{}, PathfinderFactory::names());   // the search's stats arrive in part 5
+    settings_ = ui_.draw(pf_ ? pf_->stats() : RunStats{}, PathfinderFactory::names());
     rlImGuiEnd();
 
     EndDrawing();

@@ -1,4 +1,5 @@
 #pragma once
+#include "core/Algorithm.h"
 #include "core/Graph.h"
 #include "gen/Map.h"
 #include "raylib.h"
@@ -9,6 +10,7 @@ namespace pf {
 class Renderer {
 public:
     void drawMap(const Map& m);                                          // W1  terrain colors
+    void drawSearch(const Graph& g, const Pathfinder& pf);               // W1  a color per NodeState
     void drawMarkers(const GridGraph& g, NodeId start, NodeId goal);     // W1  start / goal squares
     void updateCamera();                                                 // W1  pan + zoom (call only when
                                                                          //     the mouse is over the map)
