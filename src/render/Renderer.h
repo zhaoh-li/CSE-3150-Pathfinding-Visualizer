@@ -10,8 +10,13 @@ class Renderer {
 public:
     void drawMap(const Map& m);                                          // W1  terrain colors
     void drawMarkers(const GridGraph& g, NodeId start, NodeId goal);     // W1  start / goal squares
+    void updateCamera();                                                 // W1  pan + zoom (call only when
+                                                                         //     the mouse is over the map)
+    void beginWorld();                                                   // W1  start drawing in map space:
+    void endWorld();                                                     //     clipped to the map area
     float cellSize() const { return cellSize_; }
 private:
+    Camera2D camera_{Vector2{0, 0}, Vector2{0, 0}, 0.0f, 1.0f};   // offset, target, rotation, zoom
     float cellSize_ = 16.0f;
 };
 

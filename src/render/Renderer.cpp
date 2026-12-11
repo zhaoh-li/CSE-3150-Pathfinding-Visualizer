@@ -1,5 +1,9 @@
 #include "Renderer.h"
 
+#include "Layout.h"
+#include "raymath.h"
+#include <algorithm>
+
 namespace pf {
 
 namespace {
@@ -10,6 +14,11 @@ constexpr Color kWater{70, 130, 200, 255};
 constexpr Color kWall{35, 35, 40, 255};
 constexpr Color kStart{40, 200, 80, 255};
 constexpr Color kGoal{220, 50, 50, 255};
+constexpr Color kGridLine{0, 0, 0, 45};
+
+constexpr float kMinZoom = 0.25f;
+constexpr float kMaxZoom = 4.0f;
+constexpr float kGridLineZoom = 2.0f;        // grid lines only once zoomed in this far
 
 Color terrainColor(Terrain t) {
     switch (t) {
@@ -26,6 +35,16 @@ void Renderer::drawMap(const Map& m) {
         for (int x = 0; x < m.width(); ++x)
             DrawRectangleV(Vector2{x * cellSize_, y * cellSize_}, Vector2{cellSize_, cellSize_},
                            terrainColor(m.at(x, y)));
+
+    // Thin grid lines once zoomed in, so single cells are easy to tell apart
+    if (camera_.zoom >= kGridLineZoom) {
+        const float w = m.width() * cellSize_, h = m.height() * cellSize_;
+        const float thickness = 1.0f / camera_.zoom;     // one screen pixel at any zoom
+        for (int x = 0; x <= m.width(); ++x)
+            DrawLineEx(Vector2{x * cellSize_, 0}, Vector2{x * cellSize_, h}, thickness, kGridLine);
+        for (int y = 0; y <= m.height(); ++y)
+            DrawLineEx(Vector2{0, y * cellSize_}, Vector2{w, y * cellSize_}, thickness, kGridLine);
+    }
 }
 
 void Renderer::drawMarkers(const GridGraph& g, NodeId start, NodeId goal) {
@@ -39,6 +58,33 @@ void Renderer::drawMarkers(const GridGraph& g, NodeId start, NodeId goal) {
     };
     mark(start, kStart);
     mark(goal, kGoal);
+}
+
+void Renderer::updateCamera() {
+    // Zoom with the wheel, toward the cursor: the world point under the cursor stays put
+    const float wheel = GetMouseWheelMove();
+    if (wheel != 0.0f) {
+        const Vector2 mouse = GetMousePosition();
+        camera_.target = GetScreenToWorld2D(mouse, camera_);
+        camera_.offset = mouse;
+        camera_.zoom = std::clamp(camera_.zoom * (1.0f + 0.1f * wheel), kMinZoom, kMaxZoom);
+    }
+
+    // Pan by dragging with the right or middle mouse button
+    if (IsMouseButtonDown(MOUSE_BUTTON_RIGHT) || IsMouseButtonDown(MOUSE_BUTTON_MIDDLE)) {
+        const Vector2 delta = GetMouseDelta();
+        camera_.target = Vector2Subtract(camera_.target, Vector2Scale(delta, 1.0f / camera_.zoom));
+    }
+}
+
+void Renderer::beginWorld() {
+    BeginScissorMode(0, 0, kMapW, kWindowH);       // never draw under the panel
+    BeginMode2D(camera_);
+}
+
+void Renderer::endWorld() {
+    EndMode2D();
+    EndScissorMode();
 }
 
 }

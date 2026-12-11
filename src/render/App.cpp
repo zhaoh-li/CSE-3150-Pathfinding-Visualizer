@@ -41,7 +41,11 @@ void App::newGridMap() {
     goal_ = graph_.id(kMapCols - 2, kMapRows - 2);
 }
 
-void App::handleInput() {}
+void App::handleInput() {
+    // The camera only reacts when the mouse is over the map, not over the panel
+    const bool overPanel = ImGui::GetIO().WantCaptureMouse || GetMouseX() >= kMapW;
+    if (!overPanel) renderer_.updateCamera();
+}
 
 void App::update() {}
 
@@ -49,11 +53,10 @@ void App::draw() {
     BeginDrawing();
     ClearBackground(Color{30, 30, 36, 255});       // the map area's background
 
-    // The map only draws inside the map area, never under the panel
-    BeginScissorMode(0, 0, kMapW, kWindowH);
+    renderer_.beginWorld();                        // map space, clipped to the map area
     renderer_.drawMap(map_);
     renderer_.drawMarkers(graph_, start_, goal_);
-    EndScissorMode();
+    renderer_.endWorld();
 
     rlImGuiBegin();
     // The control panel: pinned to the right edge, full height, can't be moved or resized.
