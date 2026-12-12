@@ -1,10 +1,12 @@
 #include "core/Algorithm.h"
 #include "core/FindPath.h"
 #include "core/Timer.h"
+#include "gen/Generator.h"
 #include <cassert>
 #include <chrono>
 #include <iostream>
 #include <memory>
+#include <random>
 #include <string>
 #include <thread>
 #include <utility>
@@ -254,6 +256,72 @@ static void testTiming() {
     }
 }
 
+// Every expanded node ends up Visited or Path, so a node expanded twice would make
+// nodesExpanded larger than the number of such nodes
+static bool expandedEachNodeOnce(const Pathfinder& pf, const Graph& g) {
+    int done = 0;
+    for (NodeId id = 0; id < g.nodeCount(); ++id)
+        if (pf.state(id) == NodeState::Visited || pf.state(id) == NodeState::Path) ++done;
+    return done == pf.stats().nodesExpanded;
+}
+
+// 20 seeded random-wall maps with mud and water scattered on them, so cost and steps differ
+static void testSeededMaps() {
+    const int w = 40, h = 30;
+    int withRoute = 0, bfsCostlier = 0, aStarFewer = 0;
+
+    for (unsigned seed = 1; seed <= 20; ++seed) {
+        Map map = RandomWallGenerator().generate(w, h, seed);
+        std::mt19937 rng(seed);
+        for (int y = 1; y < h - 1; ++y)
+            for (int x = 1; x < w - 1; ++x) {
+                if (map.at(x, y) == Terrain::Wall) continue;
+                const unsigned roll = rng() % 10;        // 30% mud, 20% water, the rest grass
+                if (roll < 3) map.set(x, y, Terrain::Mud);
+                else if (roll < 5) map.set(x, y, Terrain::Water);
+            }
+        map.set(1, 1, Terrain::Grass);
+        map.set(w - 2, h - 2, Terrain::Grass);
+        const GridGraph g = map.toGraph();
+        const NodeId start = g.id(1, 1), goal = g.id(w - 2, h - 2);
+
+        Dijkstra dijkstra;
+        const bool route = !findPath(dijkstra, g, start, goal).empty();
+        const Cost best = dijkstra.stats().pathCost;
+        const int expanded = dijkstra.stats().nodesExpanded;
+
+        // All five agree on whether a route exists, none beats Dijkstra, none expands a node twice
+        for (const std::string& name : PathfinderFactory::names()) {
+            std::unique_ptr<Pathfinder> pf = PathfinderFactory::create(name);
+            assert(findPath(*pf, g, start, goal).empty() == !route);
+            assert(pf->stats().pathCost >= best);
+            assert(expandedEachNodeOnce(*pf, g));
+            if (name == "BFS" && pf->stats().pathCost > best) ++bfsCostlier;
+        }
+
+        AStar astar;                                     // weight 1: cheapest route, no extra work
+        findPath(astar, g, start, goal);
+        assert(astar.stats().pathCost == best);
+        assert(astar.stats().nodesExpanded <= expanded);
+        if (astar.stats().nodesExpanded < expanded) ++aStarFewer;
+
+        astar.setWeight(0);                              // weight 0: exactly Dijkstra
+        assert(findPath(astar, g, start, goal) == dijkstra.path());
+        assert(astar.stats().pathCost == best && astar.stats().nodesExpanded == expanded);
+
+        astar.setWeight(3);                              // above 1: may cost more, never less
+        findPath(astar, g, start, goal);
+        assert(astar.stats().pathCost >= best);
+
+        if (route) ++withRoute;
+    }
+
+    // Make sure the maps really put the checks to work
+    std::cout << "20 maps: " << withRoute << " with a route; BFS cost more than Dijkstra on " << bfsCostlier
+              << "; A* expanded fewer nodes on " << aStarFewer << "\n";
+    assert(withRoute >= 10 && bfsCostlier >= 10 && aStarFewer >= 10);
+}
+
 // Every name in names() can be created; an unknown name gives nullptr
 static void testFactory() {
     std::vector<std::string> names = PathfinderFactory::names();
@@ -280,6 +348,7 @@ int main() {
     testDfsGoesDeep();
     testGreedyIgnoresCost();
     testTiming();
+    testSeededMaps();
     testFactory();
     std::cout << "test_core: all passed\n";
 }
