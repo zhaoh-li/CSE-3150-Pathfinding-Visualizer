@@ -1,4 +1,5 @@
 #include "Algorithm.h"
+#include "Timer.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -56,6 +57,7 @@ void Pathfinder::buildPath() {
 std::string BFS::name() const { return "BFS"; }
 
 void BFS::start(const Graph& g, NodeId start, NodeId goal) {
+    ScopedTimer timer(stats_.micros);
     reset(g, start, goal);
     frontier_ = std::queue<NodeId>();            // clear leftovers from an earlier run
 
@@ -72,6 +74,7 @@ void BFS::start(const Graph& g, NodeId start, NodeId goal) {
 
 bool BFS::step() {
     if (finished_) return false;
+    ScopedTimer timer(stats_.micros);
     if (frontier_.empty()) { finished_ = true; return false; }
 
     NodeId current = frontier_.front();
@@ -104,6 +107,7 @@ bool BFS::step() {
 std::string DFS::name() const { return "DFS"; }
 
 void DFS::start(const Graph& g, NodeId start, NodeId goal) {
+    ScopedTimer timer(stats_.micros);
     reset(g, start, goal);
     frontier_ = std::stack<NodeId>();            // clear leftovers from an earlier run
 
@@ -120,6 +124,7 @@ void DFS::start(const Graph& g, NodeId start, NodeId goal) {
 
 bool DFS::step() {
     if (finished_) return false;
+    ScopedTimer timer(stats_.micros);
 
     NodeId current = frontier_.top();            // never an old entry: see dropOldEntries()
     frontier_.pop();
@@ -156,6 +161,7 @@ void DFS::dropOldEntries() {
 std::string Dijkstra::name() const { return "Dijkstra"; }
 
 void Dijkstra::start(const Graph& g, NodeId start, NodeId goal) {
+    ScopedTimer timer(stats_.micros);
     reset(g, start, goal);
     frontier_ = decltype(frontier_)();           // clear leftovers from an earlier run
     dist_.assign(g.nodeCount(), std::numeric_limits<Cost>::infinity());
@@ -174,6 +180,7 @@ void Dijkstra::start(const Graph& g, NodeId start, NodeId goal) {
 
 bool Dijkstra::step() {
     if (finished_) return false;
+    ScopedTimer timer(stats_.micros);
 
     NodeId current = frontier_.top().second;     // never an old entry: see dropOldEntries()
     frontier_.pop();

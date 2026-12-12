@@ -1,9 +1,12 @@
 #include "core/Algorithm.h"
 #include "core/FindPath.h"
+#include "core/Timer.h"
 #include <cassert>
+#include <chrono>
 #include <iostream>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -229,6 +232,28 @@ static void testGreedyIgnoresCost() {
     assert(astar.stats().pathCost == 4);
 }
 
+// Only the time inside start() and step() counts, not the pauses in between
+static void testTiming() {
+    using namespace std::chrono_literals;
+    assert(timeIt([] { std::this_thread::sleep_for(2ms); }) >= 2000);
+
+    GridGraph g(5, 1);
+    for (int x = 0; x < 4; ++x) g.addTwoWayEdge(g.id(x, 0), g.id(x + 1, 0), 1);
+    for (const std::string& name : PathfinderFactory::names()) {
+        std::unique_ptr<Pathfinder> pf = PathfinderFactory::create(name);
+        const double wall = timeIt([&] {
+            pf->start(g, 0, 4);
+            do std::this_thread::sleep_for(5ms); while (pf->step());
+        });
+        const double searching = pf->stats().micros;
+        assert(searching > 0);
+        assert(wall - searching >= 5000);                // at least one 5 ms pause was left out
+
+        assert(!pf->step());
+        assert(pf->stats().micros == searching);         // calls after finishing add nothing
+    }
+}
+
 // Every name in names() can be created; an unknown name gives nullptr
 static void testFactory() {
     std::vector<std::string> names = PathfinderFactory::names();
@@ -254,6 +279,7 @@ int main() {
     testNoEmptyLastStep();
     testDfsGoesDeep();
     testGreedyIgnoresCost();
+    testTiming();
     testFactory();
     std::cout << "test_core: all passed\n";
 }
