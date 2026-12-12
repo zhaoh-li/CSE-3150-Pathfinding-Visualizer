@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include <queue>
+#include <stack>
 #include <string>
 #include <vector>
 
@@ -44,6 +45,16 @@ private:
     std::queue<NodeId> frontier_;
 };
 
+class DFS : public Pathfinder {                                        // W2
+public:
+    std::string name() const override;
+    void start(const Graph& g, NodeId start, NodeId goal) override;
+    bool step() override;
+private:
+    void dropOldEntries();                       // removes stack entries of visited nodes
+    std::stack<NodeId> frontier_;
+};
+
 class Dijkstra : public Pathfinder {                                   // W1
 public:
     std::string name() const override;
@@ -66,6 +77,13 @@ protected:
     Cost priority(NodeId id) const override;     // dist_[id] + weight_ * heuristic(id)
     Cost heuristic(NodeId id) const;             // straight-line distance to the goal
     float weight_ = 1.0f;
+};
+
+class GreedyBestFirst : public AStar {                                 // W2
+public:
+    std::string name() const override;
+protected:
+    Cost priority(NodeId id) const override;     // heuristic only, so the cost so far is ignored
 };
 
 // Keeps these two functions all project long.

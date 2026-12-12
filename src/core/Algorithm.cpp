@@ -99,6 +99,58 @@ bool BFS::step() {
     return !finished_;
 }
 
+// ---- DFS ----
+
+std::string DFS::name() const { return "DFS"; }
+
+void DFS::start(const Graph& g, NodeId start, NodeId goal) {
+    reset(g, start, goal);
+    frontier_ = std::stack<NodeId>();            // clear leftovers from an earlier run
+
+    if (!validEndpoints()) { finished_ = true; return; }
+    if (start == goal) {
+        path_ = {start};
+        finished_ = true;
+        states_[start] = NodeState::Path;
+        return;
+    }
+    states_[start] = NodeState::Frontier;
+    frontier_.push(start);
+}
+
+bool DFS::step() {
+    if (finished_) return false;
+
+    NodeId current = frontier_.top();            // never an old entry: see dropOldEntries()
+    frontier_.pop();
+    states_[current] = NodeState::Visited;
+    ++stats_.nodesExpanded;
+
+    // Stop when the goal is taken off the frontier, not when it is first seen.
+    if (current == goal_) {
+        buildPath();
+        finished_ = true;
+        return false;
+    }
+
+    // A waiting node is pushed again when it's reached from deeper down, so the search really
+    // follows one branch to its end. Its parent changes to match, because the newest entry
+    // is the one that comes off the stack first.
+    for (const Edge& e : graph_->neighbors(current)) {
+        if (states_[e.to] == NodeState::Visited) continue;
+        states_[e.to] = NodeState::Frontier;
+        parent_[e.to] = current;
+        frontier_.push(e.to);
+    }
+    dropOldEntries();
+    if (frontier_.empty()) finished_ = true;     // explored everything, goal unreachable
+    return !finished_;
+}
+
+void DFS::dropOldEntries() {
+    while (!frontier_.empty() && states_[frontier_.top()] == NodeState::Visited) frontier_.pop();
+}
+
 // ---- Dijkstra ----
 
 std::string Dijkstra::name() const { return "Dijkstra"; }
@@ -173,15 +225,23 @@ Cost AStar::heuristic(NodeId id) const {
     return std::hypot(a.x - b.x, a.y - b.y);
 }
 
+// ---- Greedy ----
+
+std::string GreedyBestFirst::name() const { return "Greedy"; }
+
+Cost GreedyBestFirst::priority(NodeId id) const { return heuristic(id); }
+
 // ---- Factory ----
 
 std::unique_ptr<Pathfinder> PathfinderFactory::create(const std::string& name) {
     if (name == "A*") return std::make_unique<AStar>();
     if (name == "BFS") return std::make_unique<BFS>();
+    if (name == "DFS") return std::make_unique<DFS>();
     if (name == "Dijkstra") return std::make_unique<Dijkstra>();
+    if (name == "Greedy") return std::make_unique<GreedyBestFirst>();
     return nullptr;
 }
 
-std::vector<std::string> PathfinderFactory::names() { return {"A*", "BFS", "Dijkstra"}; }
+std::vector<std::string> PathfinderFactory::names() { return {"A*", "BFS", "DFS", "Dijkstra", "Greedy"}; }
 
 }

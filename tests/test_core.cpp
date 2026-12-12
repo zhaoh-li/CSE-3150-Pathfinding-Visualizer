@@ -186,10 +186,53 @@ static void testNoEmptyLastStep() {
     assert(dijkstra.stats().nodesExpanded == 3);
 }
 
+// 0 connects to 1, 2 and 3; 2 connects to 1; 1 connects to 4 (the goal). One-way.
+// By hand: DFS pushes 1, 2, 3 and takes the newest first. 3 is a dead end, then 2 leads to 1,
+// then 4. So 1 is reached through 2, although 0 saw it first, and is expanded only once.
+static void testDfsGoesDeep() {
+    Graph g;
+    for (int i = 0; i < 5; ++i) g.addNode();
+    g.addEdge(0, 1, 1);
+    g.addEdge(0, 2, 1);
+    g.addEdge(0, 3, 1);
+    g.addEdge(2, 1, 1);
+    g.addEdge(1, 4, 1);
+
+    DFS dfs;
+    assert((findPath(dfs, g, 0, 4) == Path{0, 2, 1, 4}));
+    assert(dfs.stats().pathCost == 3);
+    assert(dfs.stats().nodesExpanded == 5);              // 0, 3, 2, 1, 4
+}
+
+// A 3 x 2 grid with water (cost 5) in the top middle; start top left, goal top right.
+// By hand: straight through the water costs 5 + 1 = 6; around the bottom costs 4.
+// Greedy goes straight anyway, A* goes around.
+static void testGreedyIgnoresCost() {
+    GridGraph g(3, 2);
+    auto link = [&](int x1, int y1, int x2, int y2) {
+        auto cost = [](int x, int y) { return Cost(x == 1 && y == 0 ? 5 : 1); };
+        g.addEdge(g.id(x1, y1), g.id(x2, y2), cost(x2, y2));
+        g.addEdge(g.id(x2, y2), g.id(x1, y1), cost(x1, y1));
+    };
+    link(0, 0, 1, 0);
+    link(1, 0, 2, 0);
+    link(0, 1, 1, 1);
+    link(1, 1, 2, 1);
+    for (int x = 0; x < 3; ++x) link(x, 0, x, 1);
+
+    GreedyBestFirst greedy;
+    assert((findPath(greedy, g, g.id(0, 0), g.id(2, 0)) == Path{0, 1, 2}));
+    assert(greedy.stats().pathCost == 6);
+
+    AStar astar;
+    assert((findPath(astar, g, g.id(0, 0), g.id(2, 0)) == Path{0, 3, 4, 5, 2}));
+    assert(astar.stats().pathCost == 4);
+}
+
 // Every name in names() can be created; an unknown name gives nullptr
 static void testFactory() {
     std::vector<std::string> names = PathfinderFactory::names();
-    assert((names == std::vector<std::string>{"A*", "BFS", "Dijkstra"}));
+    assert((names == std::vector<std::string>{"A*", "BFS", "DFS", "Dijkstra", "Greedy"}));
     for (const std::string& name : names) {
         std::unique_ptr<Pathfinder> pf = PathfinderFactory::create(name);
         assert(pf && pf->name() == name);
@@ -209,6 +252,8 @@ int main() {
     testDijkstraEdgeCases();
     testAStarHeadsForGoal();
     testNoEmptyLastStep();
+    testDfsGoesDeep();
+    testGreedyIgnoresCost();
     testFactory();
     std::cout << "test_core: all passed\n";
 }
