@@ -1,6 +1,7 @@
 #include "Algorithm.h"
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <limits>
 
 namespace pf {
@@ -116,18 +117,13 @@ void Dijkstra::start(const Graph& g, NodeId start, NodeId goal) {
     }
     dist_[start] = 0;
     states_[start] = NodeState::Frontier;
-    frontier_.push({0, start});
+    frontier_.push({priority(start), start});
 }
 
 bool Dijkstra::step() {
     if (finished_) return false;
 
-    // Skip queue entries for nodes already Visited: a node can be queued more than
-    // once when a cheaper route to it turns up. These don't count as expansions.
-    while (!frontier_.empty() && states_[frontier_.top().second] == NodeState::Visited) frontier_.pop();
-    if (frontier_.empty()) { finished_ = true; return false; }
-
-    NodeId current = frontier_.top().second;
+    NodeId current = frontier_.top().second;     // never an old entry: see dropOldEntries()
     frontier_.pop();
     states_[current] = NodeState::Visited;
     ++stats_.nodesExpanded;
@@ -146,21 +142,46 @@ bool Dijkstra::step() {
             dist_[e.to] = through;
             parent_[e.to] = current;
             states_[e.to] = NodeState::Frontier;
-            frontier_.push({through, e.to});
+            frontier_.push({priority(e.to), e.to});
         }
     }
+    dropOldEntries();
     if (frontier_.empty()) finished_ = true;     // explored everything, goal unreachable
     return !finished_;
+}
+
+Cost Dijkstra::priority(NodeId id) const { return dist_[id]; }
+
+// A node is queued again when a cheaper route to it turns up, and its old entry stays behind.
+// Dropping old entries here, not at the start of step(), means step() only returns true when
+// there is still a node to expand.
+void Dijkstra::dropOldEntries() {
+    while (!frontier_.empty() && states_[frontier_.top().second] == NodeState::Visited) frontier_.pop();
+}
+
+// ---- A* ----
+
+std::string AStar::name() const { return "A*"; }
+
+void AStar::setWeight(float w) { weight_ = std::max(0.0f, w); }
+
+Cost AStar::priority(NodeId id) const { return dist_[id] + weight_ * heuristic(id); }
+
+Cost AStar::heuristic(NodeId id) const {
+    const Node& a = graph_->node(id);
+    const Node& b = graph_->node(goal_);
+    return std::hypot(a.x - b.x, a.y - b.y);
 }
 
 // ---- Factory ----
 
 std::unique_ptr<Pathfinder> PathfinderFactory::create(const std::string& name) {
+    if (name == "A*") return std::make_unique<AStar>();
     if (name == "BFS") return std::make_unique<BFS>();
     if (name == "Dijkstra") return std::make_unique<Dijkstra>();
     return nullptr;
 }
 
-std::vector<std::string> PathfinderFactory::names() { return {"BFS", "Dijkstra"}; }
+std::vector<std::string> PathfinderFactory::names() { return {"A*", "BFS", "Dijkstra"}; }
 
 }

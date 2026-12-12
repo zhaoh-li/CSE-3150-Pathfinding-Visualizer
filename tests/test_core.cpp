@@ -149,10 +149,47 @@ static void testDijkstraEdgeCases() {
     assert((findPath(dijkstra, g, 0, 1) == Path{0, 1}));   // start() again resets everything
 }
 
+// A 5 x 1 corridor beside a dead end: 2 is the start, 4 the goal, all costs 1.
+// By hand: A* expands 2, 3, 4. Dijkstra also expands 1, which is as close as 3 but the wrong way.
+static void testAStarHeadsForGoal() {
+    GridGraph g(5, 1);
+    for (int x = 0; x < 4; ++x) g.addTwoWayEdge(g.id(x, 0), g.id(x + 1, 0), 1);
+
+    AStar astar;
+    assert((findPath(astar, g, 2, 4) == Path{2, 3, 4}));
+    assert(astar.stats().pathCost == 2);
+    assert(astar.stats().nodesExpanded == 3);
+
+    Dijkstra dijkstra;
+    findPath(dijkstra, g, 2, 4);
+    assert(dijkstra.stats().nodesExpanded > astar.stats().nodesExpanded);
+
+    astar.setWeight(0);                                  // weight 0 behaves like Dijkstra
+    findPath(astar, g, 2, 4);
+    assert(astar.stats().nodesExpanded == dijkstra.stats().nodesExpanded);
+}
+
+// step() must not return true when only outdated queue entries are left.
+// Node 1 is queued at cost 5, then at cost 2. After 0, 2 and 1 nothing is left to expand.
+static void testNoEmptyLastStep() {
+    Graph g;
+    for (int i = 0; i < 4; ++i) g.addNode();
+    g.addEdge(0, 1, 5);
+    g.addEdge(0, 2, 1);
+    g.addEdge(2, 1, 1);                                  // node 3 is unreachable
+
+    Dijkstra dijkstra;
+    dijkstra.start(g, 0, 3);
+    assert(dijkstra.step());                             // expands 0
+    assert(dijkstra.step());                             // expands 2
+    assert(!dijkstra.step());                            // expands 1: that was the last one
+    assert(dijkstra.stats().nodesExpanded == 3);
+}
+
 // Every name in names() can be created; an unknown name gives nullptr
 static void testFactory() {
     std::vector<std::string> names = PathfinderFactory::names();
-    assert((names == std::vector<std::string>{"BFS", "Dijkstra"}));
+    assert((names == std::vector<std::string>{"A*", "BFS", "Dijkstra"}));
     for (const std::string& name : names) {
         std::unique_ptr<Pathfinder> pf = PathfinderFactory::create(name);
         assert(pf && pf->name() == name);
@@ -170,6 +207,8 @@ int main() {
     testBfsVsDijkstra();
     testDijkstraSkipsOldEntries();
     testDijkstraEdgeCases();
+    testAStarHeadsForGoal();
+    testNoEmptyLastStep();
     testFactory();
     std::cout << "test_core: all passed\n";
 }
