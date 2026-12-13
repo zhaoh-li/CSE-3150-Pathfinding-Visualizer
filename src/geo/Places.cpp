@@ -19,4 +19,29 @@ NodeId Places::nearestNode(const RoadMap& m, float x, float y) const {
     return best;
 }
 
+void Places::add(RoadMap& m, const std::string& name, LatLon where) const {
+    assert(!m.coords.empty());
+    NodeId best = 0;
+    Cost bestMeters = std::numeric_limits<Cost>::infinity();
+    for (NodeId id = 0; id < static_cast<NodeId>(m.coords.size()); ++id) {
+        const Cost meters = RoadGraphBuilder::haversine(m.coords[id], where);
+        if (meters < bestMeters) { bestMeters = meters; best = id; }
+    }
+    m.places[name] = best;
+}
+
+RouteStats Places::describe(const RoadMap& m, const Path& p, TravelMode /*mode*/) const {
+    RouteStats stats;
+    for (std::size_t i = 1; i < p.size(); ++i) {
+        const NodeId a = p[i - 1], b = p[i];
+        stats.meters += RoadGraphBuilder::haversine(m.coords[a], m.coords[b]);
+        for (const Edge& e : m.graph.neighbors(a))
+            if (e.to == b) { stats.seconds += e.weight; break; }
+        const auto street = m.streetOf.find({a, b});
+        if (street != m.streetOf.end() && (stats.streets.empty() || stats.streets.back() != street->second))
+            stats.streets.push_back(street->second);
+    }
+    return stats;
+}
+
 }

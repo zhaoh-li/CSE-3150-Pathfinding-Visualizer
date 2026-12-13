@@ -1,5 +1,6 @@
 #pragma once
 #include "Graph.h"
+#include "MinHeap.h"
 #include "RunStats.h"
 #include <functional>
 #include <memory>
@@ -20,6 +21,7 @@ public:
     virtual void start(const Graph& g, NodeId start, NodeId goal) = 0;  // resets everything
     virtual bool step() = 0;                                           // one node; false once finished
     virtual void setWeight(float) {}                                   // W2  only A* uses it
+    virtual void setHeuristicScale(float) {}                           // W3  only A* (and Greedy) use it
     NodeState state(NodeId id) const;
     Path path() const;
     const RunStats& stats() const;
@@ -64,19 +66,19 @@ protected:
     virtual Cost priority(NodeId id) const;                            // W2  returns dist_[id]; A* overrides it
     void dropOldEntries();                                             // W2  removes queue entries of visited nodes
     std::vector<Cost> dist_;
-    std::priority_queue<std::pair<Cost, NodeId>,
-                        std::vector<std::pair<Cost, NodeId>>,
-                        std::greater<>> frontier_;
+    MinHeap<std::pair<Cost, NodeId>> frontier_;                         // W3  was std::priority_queue with std::greater<>
 };
 
 class AStar : public Dijkstra {                                        // W2
 public:
     std::string name() const override;
     void setWeight(float w) override;            // 0 = Dijkstra, 1 = A*, large = greedy-like
+    void setHeuristicScale(float s) override;    // W3  road maps in seconds: 1 / top speed in m/s
 protected:
     Cost priority(NodeId id) const override;     // dist_[id] + weight_ * heuristic(id)
-    Cost heuristic(NodeId id) const;             // straight-line distance to the goal
+    Cost heuristic(NodeId id) const;             // straight-line distance to the goal, times scale_
     float weight_ = 1.0f;
+    float scale_ = 1.0f;                         // W3
 };
 
 class GreedyBestFirst : public AStar {                                 // W2
@@ -86,7 +88,7 @@ protected:
     Cost priority(NodeId id) const override;     // heuristic only, so the cost so far is ignored
 };
 
-// Keeps these two functions all project long.
+// Keeps these two functions all project long. W3: built on Factory<Pathfinder> inside Algorithm.cpp
 class PathfinderFactory {                                              // W1
 public:
     static std::unique_ptr<Pathfinder> create(const std::string& name);   // nullptr if unknown

@@ -7,6 +7,7 @@
 #include "core/Graph.h"
 #include "gen/Generator.h"
 #include "gen/Map.h"
+#include "geo/RoadGraphBuilder.h"
 #include "problems/Problem.h"
 #include <memory>
 #include <optional>
@@ -33,9 +34,16 @@ private:
     void solveProblem();                           // W2  runs the chosen problem mode once
     RunStats shownStats() const;                   // W2  the numbers for the panel, in either mode
     std::optional<std::pair<int, int>> cellUnderMouse() const;   // W2  the cell under the mouse, if on the map
-    std::optional<NodeId> openCellUnderMouse() const;   // W2  the same, only if it's not a wall
+    std::optional<NodeId> nodeUnderMouse() const;  // W2  grid: the open cell under the mouse;
+                                                   // W3  road map: the nearest road point
     void paintStroke(std::pair<int, int> to);      // W2  paints from the last drag position to `to`
-    NodeId connectedCellNear(int x, int y) const;  // W2  the open cell nearest (x, y) in the largest open area
+    void placeGridMarkers();                       // W3  start / goal in the grid's corners, no stops
+    void resetSearch();                            // W3  drops pf_ and the result: call BEFORE a graph changes
+    void setSource(MapSource s);                   // W3  grid or campus walk / drive; markers to defaults
+    bool loadRoadMap(const std::string& path, TravelMode mode);   // W3  false if the file can't be loaded
+    const Graph& activeGraph() const;              // W3  the road graph if one is loaded, else graph_
+    float heuristicScale() const;                  // W3  1 on the grid, E's scale on a road map
+    Path shownRoute() const;                       // W3  for D's route stats
 
     Map map_;                                      // W1
     GridGraph graph_{0, 0};                        // W1
@@ -52,6 +60,11 @@ private:
     std::unique_ptr<Problem> problem_;             // W2
     std::optional<ProblemResult> result_;          // W2  the last solve, until something changes
     std::string shownMode_ = "Shortest path";      // W2  the mode last frame, to notice a switch
+    std::string message_;                          // W3  shown in the panel (e.g. too many stops); cleared with the result
+    std::optional<RoadMap> roadMap_;               // W3  the campus map, while a road source is shown
+    MapSource source_ = MapSource::Grid;           // W3  the source currently shown
+    bool gridMapLoaded_ = false;                   // W3  set by D's Load button, handled in update()
+    bool markersMoved_ = false;                    // W3  set by D's place picker, handled in update()
     std::unique_ptr<Pathfinder> pf_;               // W1
     bool searchDone_ = false;                      // W1  step() returned false
     float stepBudget_ = 0.0f;                      // W1  steps owed at the chosen speed (time accumulator)

@@ -1,4 +1,6 @@
 #include "Problem.h"
+#include "SpanningTree.h"
+#include "Tour.h"
 #include "core/FindPath.h"
 #include "core/Timer.h"
 #include <utility>
@@ -65,6 +67,19 @@ ProblemResult WaypointProblem::route(const Graph& g) {
 
     result.stopOrder = stops_;          // waypoints keep the order they were given
     return result;
+}
+
+// Adding a mode means adding one line here; C's menu picks it up from names()
+const Factory<Problem>& problemFactory() {
+    static const Factory<Problem> factory = [] {
+        Factory<Problem> f;
+        f.add("MST", [] { return std::make_unique<SpanningTreeProblem>(); });
+        f.add("Waypoints", [] { return std::make_unique<WaypointProblem>(); });
+        f.add("Tour (exact)", [] { return std::make_unique<TourProblem>(TourProblem::Method::BruteForce); });
+        f.add("Tour (nearest neighbor)", [] { return std::make_unique<TourProblem>(TourProblem::Method::NearestNeighbor); });
+        return f;
+    }();
+    return factory;
 }
 
 }

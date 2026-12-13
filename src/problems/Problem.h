@@ -1,7 +1,9 @@
 #pragma once
 #include "core/Algorithm.h"
+#include "core/Factory.h"     // W3
 #include <memory>
 #include <string>
+#include <utility>            // W3
 #include <vector>
 
 namespace pf {
@@ -13,6 +15,7 @@ struct ProblemResult {
     double micros = 0;                                 // W2  the whole solve, every search included
     std::vector<NodeId> stopOrder;                     // W2  stops in visiting order, start first,
                                                        //     the return to the start not repeated
+    std::vector<std::pair<NodeId, NodeId>> treeEdges;  // W3  MST only: the edges (from, to) it kept
 };
 
 // Base class for every mode. Modes solve all at once; only C's plain shortest path animates.
@@ -36,5 +39,9 @@ public:
 private:
     ProblemResult route(const Graph& g);                          // W2  the solve itself; solve() times it
 };
+
+// Every mode by name, for C's menu. Built once, the first time it's used.          // W3
+// Names come out sorted; create() gives a fresh problem with no stops and no pathfinder.
+const Factory<Problem>& problemFactory();
 
 }

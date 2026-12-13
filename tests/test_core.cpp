@@ -1,11 +1,15 @@
 #include "core/Algorithm.h"
+#include "core/Factory.h"
 #include "core/FindPath.h"
+#include "core/MinHeap.h"
 #include "core/Timer.h"
 #include "gen/Generator.h"
 #include <cassert>
 #include <chrono>
+#include <cmath>
 #include <iostream>
 #include <memory>
+#include <queue>
 #include <random>
 #include <string>
 #include <thread>
@@ -333,6 +337,130 @@ static void testFactory() {
     assert(PathfinderFactory::create("NoSuchAlgorithm") == nullptr);
 }
 
+// Factory<Base>: unknown names give nullptr, a name added again replaces the old one,
+// and names() comes out sorted whatever order they were added in
+static void testFactoryTemplate() {
+    Factory<Pathfinder> f;
+    assert(f.names().empty() && f.create("BFS") == nullptr);
+    f.add("Dijkstra", [] { return std::make_unique<Dijkstra>(); });
+    f.add("BFS", [] { return std::make_unique<Dijkstra>(); });   // wrong on purpose, replaced next
+    f.add("BFS", [] { return std::make_unique<BFS>(); });
+    assert((f.names() == std::vector<std::string>{"BFS", "Dijkstra"}));
+    assert(f.create("BFS")->name() == "BFS");
+    assert(f.create("Dijkstra")->name() == "Dijkstra");
+    assert(f.create("bfs") == nullptr);                           // names are case-sensitive
+}
+
+// Blocking: one direction only, twice does nothing, missing edges are ignored, the search
+// goes around a blocked edge, and unblocking brings back the old route cost
+static void testBlocking() {
+    // 0 -1- 1 -1- 2 (cheap way), and 0 -5- 2 (direct, expensive), all two-way
+    Graph g;
+    for (int i = 0; i < 3; ++i) g.addNode();
+    g.addTwoWayEdge(0, 1, 1);
+    g.addTwoWayEdge(1, 2, 1);
+    g.addTwoWayEdge(0, 2, 5);
+
+    g.setEdgeBlocked(0, 1, true);
+    assert(g.isEdgeBlocked(0, 1) && !g.isEdgeBlocked(1, 0));   // the other direction stays open
+    assert(g.neighbors(0).size() == 1 && g.neighbors(0)[0].to == 2);
+    assert(g.neighbors(1).size() == 2);
+
+    g.setEdgeBlocked(0, 1, true);                               // twice: still one entry
+    assert(g.blockedEdges().size() == 1);
+    assert(g.blockedEdges()[0].first == 0 && g.blockedEdges()[0].second.to == 1);
+    assert(g.blockedEdges()[0].second.weight == 1);            // weight kept
+
+    g.setEdgeBlocked(1, 1, true);                               // edges that don't exist: ignored
+    g.setEdgeBlocked(2, 1, false);                              // unblocking an open edge: ignored
+    assert(g.blockedEdges().size() == 1 && g.neighbors(2).size() == 2);
+    assert(!g.isEdgeBlocked(1, 1));
+
+    Dijkstra d;
+    assert(findPath(d, g, 0, 2) == (Path{0, 2}) && d.stats().pathCost == 5);   // goes around the block
+    g.setEdgeBlocked(0, 1, false);
+    assert(g.blockedEdges().empty() && !g.isEdgeBlocked(0, 1));
+    assert(g.neighbors(0).back().to == 1);                      // it comes back at the end of the list
+    findPath(d, g, 0, 2);
+    assert(d.stats().pathCost == 2);                            // compare cost, not nodes (ties may differ)
+}
+
+// MinHeap gives the same order as std::priority_queue with std::greater<>, over 10,000 random
+// pushes mixed with pops, including many duplicates and (cost, node) pairs like Dijkstra's
+static void testMinHeap() {
+    MinHeap<int> empty;
+    assert(empty.empty() && empty.size() == 0);
+
+    MinHeap<int> dup;                                            // duplicates all come out
+    for (int v : {3, 1, 3, 1, 2}) dup.push(v);
+    std::vector<int> out;
+    while (!dup.empty()) { out.push_back(dup.top()); dup.pop(); }
+    assert((out == std::vector<int>{1, 1, 2, 3, 3}));
+
+    std::mt19937 rng(7);
+    MinHeap<std::pair<Cost, NodeId>> heap;
+    std::priority_queue<std::pair<Cost, NodeId>, std::vector<std::pair<Cost, NodeId>>, std::greater<>> ref;
+    for (int i = 0; i < 10000; ++i) {
+        const std::pair<Cost, NodeId> item{static_cast<Cost>(rng() % 100), static_cast<NodeId>(rng() % 50)};
+        heap.push(item);
+        ref.push(item);
+        if (rng() % 3 == 0) {                                    // pop now and then, as a search does
+            assert(heap.top() == ref.top());
+            heap.pop();
+            ref.pop();
+        }
+        assert(heap.size() == static_cast<int>(ref.size()));
+    }
+    while (!ref.empty()) {
+        assert(heap.top() == ref.top());
+        heap.pop();
+        ref.pop();
+    }
+    assert(heap.empty());
+}
+
+// Travel-time weights, like E's road maps: positions in meters, each edge costs
+// length / speed seconds. With scale 1 / top speed, A* matches Dijkstra's cost.
+// Without it, the meters heuristic overestimates seconds and A* can return a worse route.
+static void testHeuristicScale() {
+    const float top = 10.0f;                                     // m/s, the fastest road
+    Graph g;
+    g.addNode(0, 0);       // 0 start
+    g.addNode(100, 0);     // 1 straight toward the goal, but a slow road (2 m/s)
+    g.addNode(200, 0);     // 2 goal
+    g.addNode(100, 100);   // 3 a detour on fast roads (10 m/s)
+    auto edge = [&](NodeId a, NodeId b, float speed) {
+        const Node& p = g.node(a);
+        const Node& q = g.node(b);
+        g.addTwoWayEdge(a, b, std::hypot(p.x - q.x, p.y - q.y) / speed);
+    };
+    edge(0, 1, 2.0f);
+    edge(1, 2, 2.0f);
+    edge(0, 3, top);
+    edge(3, 2, top);
+
+    Dijkstra d;
+    findPath(d, g, 0, 2);
+    assert((d.path() == Path{0, 3, 2}));                         // ~28 s on fast roads beats 100 s
+
+    AStar scaled;
+    scaled.setHeuristicScale(1.0f / top);
+    findPath(scaled, g, 0, 2);
+    assert(std::abs(scaled.stats().pathCost - d.stats().pathCost) < 1e-3f);
+
+    AStar unscaled;                                              // the heuristic is ~10x too big here
+    findPath(unscaled, g, 0, 2);
+    assert(unscaled.stats().pathCost > d.stats().pathCost);      // shows why the scale matters
+
+    for (const char* name : {"BFS", "DFS", "Dijkstra"}) {        // the others ignore it
+        std::unique_ptr<Pathfinder> a = PathfinderFactory::create(name), b = PathfinderFactory::create(name);
+        b->setHeuristicScale(0.01f);
+        findPath(*a, g, 0, 2);
+        findPath(*b, g, 0, 2);
+        assert(a->path() == b->path() && a->stats().nodesExpanded == b->stats().nodesExpanded);
+    }
+}
+
 int main() {
     testStraightLine();
     testUnreachable();
@@ -350,5 +478,9 @@ int main() {
     testTiming();
     testSeededMaps();
     testFactory();
+    testFactoryTemplate();
+    testBlocking();
+    testMinHeap();
+    testHeuristicScale();
     std::cout << "test_core: all passed\n";
 }

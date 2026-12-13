@@ -8,24 +8,37 @@
 
 namespace pf {
 
-// Draws the map and searches in world space: one cell = cellSize_ pixels.
+// Draws maps and searches in world space. On the grid, one cell = cellSize_ pixels. On a road
+// map (W3), node x / y are meters, scaled so the whole map fits the map area at zoom 1.
+// Every drawing goes through pointOf(), so paths, legs, markers and stops work on both.
 class Renderer {
 public:
+    void useGrid();                                                      // W3  grid drawing, camera reset
+    void useRoadMap(const Graph& g);                                     // W3  fit this road map, camera reset
     void drawMap(const Map& m);                                          // W1  terrain colors
+    void drawGraph(const Graph& g);                                      // W3  roads, blocked roads in red
+    void drawCredit();                                                   // W3  "(c) OpenStreetMap", screen space
     void drawSearch(const Graph& g, const Pathfinder& pf);               // W1  a color per NodeState
-    void drawMarkers(const GridGraph& g, NodeId start, NodeId goal);     // W1  start / goal squares
-    void drawStops(const GridGraph& g, const std::vector<NodeId>& stops);   // W2  numbered circles
+    void drawMarkers(const Graph& g, NodeId start, NodeId goal);         // W1  start / goal (-1 = not drawn)
+    void drawStops(const Graph& g, const std::vector<NodeId>& stops);    // W2  numbered circles
     Vector2 screenToWorld(Vector2 mouse) const;                          // W2  for clicks
+    Vector2 worldToRoad(Vector2 world) const;                            // W3  world -> road map meters
     void drawPath(const Graph& g, const Path& p);                        // W2  a line through a finished path
-    void drawResult(const Graph& g, const ProblemResult& r);             // W2  waypoint legs, one color each
+    void drawResult(const Graph& g, const ProblemResult& r);             // W2  legs, one color each; W3: + MST edges
     void updateCamera();                                                 // W1  pan + zoom (call only when
                                                                          //     the mouse is over the map)
     void beginWorld();                                                   // W1  start drawing in map space:
     void endWorld();                                                     //     clipped to the map area
     float cellSize() const { return cellSize_; }
 private:
+    Vector2 pointOf(const Graph& g, NodeId id) const;                    // W3  a node's position in the world
+    float width(float gridCells, float roadPixels) const;                // W3  a line or marker size
+    void drawLine(const Graph& g, const Path& p, float thickness, Color c) const;
     Camera2D camera_{Vector2{0, 0}, Vector2{0, 0}, 0.0f, 1.0f};   // offset, target, rotation, zoom
     float cellSize_ = 16.0f;
+    bool road_ = false;                                                  // W3  drawing a road map?
+    float roadScale_ = 1.0f;                                             // W3  world pixels per meter
+    Vector2 roadMin_{0, 0};                                              // W3  smallest x / y on the map
 };
 
 }

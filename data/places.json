@@ -1,0 +1,10 @@
+[
+  {"name": "Library",                 "lat": 41.8067, "lon": -72.2516},
+  {"name": "Student Union",           "lat": 41.8071, "lon": -72.2545},
+  {"name": "Gampel Pavilion",         "lat": 41.8050, "lon": -72.2540},
+  {"name": "Jorgensen Center",        "lat": 41.8087, "lon": -72.2495},
+  {"name": "Storrs Center",           "lat": 41.8023, "lon": -72.2494},
+  {"name": "Dorm (South Campus)",     "lat": 41.8018, "lon": -72.2546},
+  {"name": "Dorm (Northwest Campus)", "lat": 41.8115, "lon": -72.2580},
+  {"name": "Horsebarn Hill",          "lat": 41.8165, "lon": -72.2425}
+]

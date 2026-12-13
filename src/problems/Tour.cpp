@@ -14,7 +14,9 @@ constexpr Cost kNoRoute = std::numeric_limits<Cost>::infinity();
 
 TourProblem::TourProblem(Method m) : method_(m) {}
 
-std::string TourProblem::name() const { return "Tour (exact)"; }
+std::string TourProblem::name() const {
+    return method_ == Method::BruteForce ? "Tour (exact)" : "Tour (nearest neighbor)";
+}
 
 ProblemResult TourProblem::solve(const Graph& g) {
     ProblemResult result;
@@ -37,7 +39,7 @@ ProblemResult TourProblem::route(const Graph& g) {
         return result;                                            // too many orders to try
 
     const Table table = distanceTable(g);
-    const std::vector<int> order = bruteForce(table);
+    const std::vector<int> order = method_ == Method::BruteForce ? bruteForce(table) : nearestNeighbor(table);
     if (order.empty()) return result;                             // some stop can't be reached
 
     // Stitch the saved routes together in the best order, ending with the trip back to the start
@@ -90,6 +92,27 @@ std::vector<int> TourProblem::bruteForce(const Table& t) {
         }
     } while (std::next_permutation(order.begin() + 1, order.end()));
     return best;
+}
+
+// Greedy: from the start, always go to the cheapest stop not visited yet (on a tie, the one given
+// first), then back to the start. About n * n look-ups instead of (n - 1)! orders, but an early
+// cheap step can force an expensive one later, so the tour isn't always the cheapest.
+std::vector<int> TourProblem::nearestNeighbor(const Table& t) {
+    const int n = static_cast<int>(t.size());
+    std::vector<bool> visited(n, false);
+    std::vector<int> order{0};
+    visited[0] = true;
+    for (int step = 1; step < n; ++step) {
+        const int from = order.back();
+        int next = -1;
+        for (int j = 0; j < n; ++j)
+            if (!visited[j] && t[from][j] != kNoRoute && (next == -1 || t[from][j] < t[from][next])) next = j;
+        if (next == -1) return {};                                // stuck: no unvisited stop can be reached
+        visited[next] = true;
+        order.push_back(next);
+    }
+    if (t[order.back()][0] == kNoRoute) return {};                // can't get back to the start
+    return order;
 }
 
 }

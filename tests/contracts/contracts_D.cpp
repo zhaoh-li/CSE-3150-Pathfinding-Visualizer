@@ -1,6 +1,8 @@
 #include "Contracts.h"
 #include "gen/Generator.h"
 #include "editor/TerrainBrush.h"
+#include "editor/Benchmark.h"
+#include "editor/RoadEditor.h"
 #include <cassert>
 #include <queue>
 #include <vector>
@@ -78,5 +80,42 @@ void contractsD() {
     brush.setRadius(2);
     brush.paint(painted, 0, 0);
     assert(painted.at(0, 2) == Terrain::Water && painted.at(2, 2) == Terrain::Water); // (2,2) already painted
+
+    // W3: Benchmark: a map with no route counts toward time and nodes expanded, but not toward
+    // the cost; if every map fails, avgCost and successes are 0. Sealed corners move into the
+    // largest open area, so every real map has a route.
+    {
+        class AllWalls : public MapGenerator {
+        public:
+            std::string name() const override { return "All walls"; }
+            Map generate(int w, int h, unsigned) override { return Map(w, h, Terrain::Wall); }
+        } walls;
+        for (const BenchmarkRow& r : Benchmark().run(walls, 2, 7))
+            assert(r.successes == 0 && r.avgCost == 0);
+        MazeGenerator mz;
+        for (const BenchmarkRow& r : Benchmark().run(mz, 2, 9)) assert(r.successes == 2 && r.avgCost > 0);
+        CaveGenerator cv;                                // sealed corners move into the main open area
+        for (const BenchmarkRow& r : Benchmark().run(cv, 5, 31)) assert(r.successes == 5);
+    }
+
+    // W3: setRoadBlocked blocks both directions of a two-way road and one of a one-way road,
+    // and repeating it does nothing; roadAt measures to the segment and finds blocked roads
+    {
+        Graph rg;
+        rg.addNode(0, 0);
+        rg.addNode(100, 0);
+        rg.addNode(100, 100);
+        rg.addTwoWayEdge(0, 1, 1);
+        rg.addEdge(1, 2, 1);
+        RoadEditor re;
+        re.setRoadBlocked(rg, 0, 1, true);
+        re.setRoadBlocked(rg, 0, 1, true);
+        assert(rg.isEdgeBlocked(0, 1) && rg.isEdgeBlocked(1, 0) && rg.blockedEdges().size() == 2);
+        re.setRoadBlocked(rg, 1, 2, true);
+        assert(rg.isEdgeBlocked(1, 2) && rg.blockedEdges().size() == 3);
+        auto r = re.roadAt(rg, 50, 2, 5);                       // middle of a blocked road
+        assert(r && ((r->first == 0 && r->second == 1) || (r->first == 1 && r->second == 0)));
+        assert(!re.roadAt(rg, 50, 50, 5));
+    }
 }
 }

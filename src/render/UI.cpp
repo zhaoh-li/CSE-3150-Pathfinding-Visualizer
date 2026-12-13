@@ -78,29 +78,45 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
     ImGui::EndDisabled();
 
     ImGui::SeparatorText("Map");
-    if (ImGui::BeginCombo("##maptype", settings_.mapType.c_str())) {
-        for (const std::string& name : mapTypes_) {
-            const bool selected = (name == settings_.mapType);
-            if (ImGui::Selectable(name.c_str(), selected) && !selected) {
-                settings_.mapType = name;
-                settings_.newMap = true;                 // a different type means a new map straight away
+    const char* sources[] = {"Grid", "Campus (walking)", "Campus (driving)"};
+    int source = static_cast<int>(settings_.source);
+    if (ImGui::Combo("Source", &source, sources, 3)) settings_.source = static_cast<MapSource>(source);
+    const bool grid = settings_.source == MapSource::Grid;
+    if (grid) {
+        if (ImGui::BeginCombo("##maptype", settings_.mapType.c_str())) {
+            for (const std::string& name : mapTypes_) {
+                const bool selected = (name == settings_.mapType);
+                if (ImGui::Selectable(name.c_str(), selected) && !selected) {
+                    settings_.mapType = name;
+                    settings_.newMap = true;                 // a different type means a new map straight away
+                }
+                if (selected) ImGui::SetItemDefaultFocus();
             }
-            if (selected) ImGui::SetItemDefaultFocus();
+            ImGui::EndCombo();
         }
-        ImGui::EndCombo();
+        ImGui::SameLine();
+        if (ImGui::Button("New map", ImVec2(-1, 0))) settings_.newMap = true;
+        if (gridTools_) gridTools_();                // D's save / load buttons
+    } else if (roadTools_) {
+        roadTools_();                                // D's From / To place picker
     }
-    ImGui::SameLine();
-    if (ImGui::Button("New map", ImVec2(-1, 0))) settings_.newMap = true;
 
     ImGui::SeparatorText("Mouse");
+    if (!grid && settings_.tool == MouseTool::Paint) settings_.tool = MouseTool::Start;       // no painting roads
+    if (grid && settings_.tool == MouseTool::BlockRoad) settings_.tool = MouseTool::Start;    // no roads to block
     int tool = static_cast<int>(settings_.tool);
     ImGui::RadioButton("Start", &tool, static_cast<int>(MouseTool::Start));
     ImGui::SameLine();
     ImGui::RadioButton("Goal", &tool, static_cast<int>(MouseTool::Goal));
     ImGui::SameLine();
-    ImGui::RadioButton("Paint", &tool, static_cast<int>(MouseTool::Paint));
+    if (grid) ImGui::RadioButton("Paint", &tool, static_cast<int>(MouseTool::Paint));
+    else ImGui::RadioButton("Block road", &tool, static_cast<int>(MouseTool::BlockRoad));
     settings_.tool = static_cast<MouseTool>(tool);
-    if (settings_.tool == MouseTool::Paint) {
+    if (!grid && settings_.tool == MouseTool::BlockRoad) {
+        ImGui::TextDisabled("Click a road to block it; click again to open it.\nShift-click: add a stop.");
+    } else if (!grid) {
+        ImGui::TextDisabled("Left-click: the nearest road point.\nShift-click: add a stop.");
+    } else if (settings_.tool == MouseTool::Paint) {
         ImGui::TextDisabled("Drag to paint. Shift-click: add a stop.");
         if (brushSection_) brushSection_();          // D's terrain and radius controls
     } else {
@@ -109,11 +125,14 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
     if (ImGui::Button("Clear stops", ImVec2(-1, 0))) settings_.clearStops = true;
 
     ImGui::SeparatorText("Stats");
+    if (!message_.empty()) ImGui::TextColored(toImGui(kGoal), "%s", message_.c_str());
+    const bool mst = settings_.mode == "MST";             // a tree, not a path
+    const char* unit = grid ? "" : " s";                  // road maps are weighted in seconds
     switch (status_) {
         case SearchStatus::Ready:   ImGui::TextDisabled(animated ? "Ready: press Play or Step" : "Ready: press Solve"); break;
         case SearchStatus::Running: ImGui::TextColored(toImGui(kFrontier), "Running..."); break;
         case SearchStatus::Paused:  ImGui::TextColored(toImGui(kFrontier), "Paused"); break;
-        case SearchStatus::Found:   ImGui::TextColored(toImGui(kStart), "Finished: path found"); break;
+        case SearchStatus::Found:   ImGui::TextColored(toImGui(kStart), mst ? "Finished: tree built" : "Finished: path found"); break;
         case SearchStatus::NoRoute: ImGui::TextColored(toImGui(kGoal), "Finished: no route"); break;
     }
     const bool found = (status_ == SearchStatus::Found);    // cost and length only mean something then
@@ -121,18 +140,26 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
     else ImGui::TextDisabled("Nodes expanded: -");
     ImGui::Text("Search time:    %.0f us", stats.micros);           // us = microseconds
     if (found) {
-        ImGui::Text("Path cost:      %.0f", static_cast<double>(stats.pathCost));
-        ImGui::Text("Path length:    %d steps", stats.pathLength);
+        ImGui::Text(mst ? "Tree cost:      %.0f%s" : "Path cost:      %.0f%s", static_cast<double>(stats.pathCost), unit);
+        if (mst) ImGui::Text("Tree edges:     %d", stats.pathLength);
+        else ImGui::Text("Path length:    %d steps", stats.pathLength);
     } else {
-        ImGui::TextDisabled("Path cost:      -");
-        ImGui::TextDisabled("Path length:    -");
+        ImGui::TextDisabled(mst ? "Tree cost:      -" : "Path cost:      -");
+        ImGui::TextDisabled(mst ? "Tree edges:     -" : "Path length:    -");
     }
 
+    if (!grid && routeStats_) routeStats_();             // D's distance, time and streets
+
     ImGui::SeparatorText("Legend");
-    legendItem("Grass (cost 1)", kGrass);
-    legendItem("Mud (cost 3)", kMud);
-    legendItem("Water (cost 5)", kWater);
-    legendItem("Wall", kWall);
+    if (grid) {
+        legendItem("Grass (cost 1)", kGrass);
+        legendItem("Mud (cost 3)", kMud);
+        legendItem("Water (cost 5)", kWater);
+        legendItem("Wall", kWall);
+    } else {
+        legendItem("Road or path", kRoad);
+        legendItem("Blocked road", kBlockedRoad);
+    }
     legendItem("Start", kStart);
     legendItem("Goal", kGoal);
     legendItem("Frontier", kFrontier);
