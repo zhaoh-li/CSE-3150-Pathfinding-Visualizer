@@ -16,7 +16,8 @@ struct BenchmarkRow {                                                // W3
 // Runs every algorithm on the same maps. Console only; the table goes in the report.
 class Benchmark {                                                    // W3
 public:
-    // Seeds 1 .. mapCount. Start (1, 1) and goal (size - 2, size - 2), both set to grass.
+    // Seeds 1 .. mapCount. Start (1, 1) and goal (size - 2, size - 2), both set to grass, then each
+    // moved to the nearest cell in the largest open area if it's sealed off (mainAreaCellNear).
     std::vector<BenchmarkRow> run(MapGenerator& gen, int mapCount, int size);   // Release build only
     static void print(const std::vector<BenchmarkRow>& rows);                    // markdown table
 };

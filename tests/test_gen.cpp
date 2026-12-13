@@ -9,7 +9,7 @@
 #include <cassert>
 #include <iostream>
 
-// A generator whose maps are all wall, so the goal (even once set to grass) is never reachable
+// A generator whose maps are all wall: only the two corners the benchmark opens are open
 class WalledOff : public pf::MapGenerator {
 public:
     std::string name() const override { return "Walled off"; }
@@ -30,11 +30,10 @@ static void testBenchmark() {
     for (const pf::BenchmarkRow& r : rows)
         if (r.algorithm == "A*" || r.algorithm == "BFS") assert(r.avgCost == dijkstraCost);   // all shortest
 
+    // Only the two corners are open, as one-cell areas: the goal moves onto the start's cell, and
+    // that counts as a failure, not as a route of cost 0
     WalledOff walls;
-    for (const pf::BenchmarkRow& r : bench.run(walls, 3, 9)) {
-        assert(r.successes == 0 && r.avgCost == 0);
-        assert(r.avgExpanded == 1);                  // the start is expanded, then the search stops
-    }
+    for (const pf::BenchmarkRow& r : bench.run(walls, 3, 9)) assert(r.successes == 0 && r.avgCost == 0);
 
     // Half the maps have a route (odd seeds: open grass, cost 8 from (1, 1) to (5, 5)), half don't.
     // The cost is averaged over the 2 successes only: 8, not 4.
@@ -49,6 +48,11 @@ static void testBenchmark() {
         assert(r.successes == 2);
         if (r.algorithm != "DFS") assert(r.avgCost == 8);
     }
+
+    // Caves: corners are often sealed off, so start and goal move into the main open area and
+    // every map has a route (before this, only about 3 caves in 100 did)
+    pf::CaveGenerator cave;
+    for (const pf::BenchmarkRow& r : bench.run(cave, 20, 31)) assert(r.successes == 20);
     pf::Benchmark::print(rows);
 }
 
@@ -110,6 +114,30 @@ static void testRoadEditor() {
     assert(std::fabs(d.stats().pathCost - cost) < 1e-3f);
 }
 
+// mainAreaCellNear: a corner already in the main area stays; a sealed one moves to the nearest
+// main-area cell; mazes keep their corners; a map with no open cell returns the cell unchanged
+static void testMainAreaCellNear() {
+    pf::Map m(7, 7, pf::Terrain::Grass);
+    for (int i = 0; i < 7; ++i) {                     // border walls
+        m.set(i, 0, pf::Terrain::Wall); m.set(i, 6, pf::Terrain::Wall);
+        m.set(0, i, pf::Terrain::Wall); m.set(6, i, pf::Terrain::Wall);
+    }
+    assert((pf::mainAreaCellNear(m, 1, 1) == std::pair<int, int>{1, 1}));
+    m.set(2, 1, pf::Terrain::Wall);                   // seal (1, 1) off
+    m.set(1, 2, pf::Terrain::Wall);
+    assert((pf::mainAreaCellNear(m, 1, 1) == std::pair<int, int>{2, 2}));   // nearest open, diagonal
+    m.set(2, 2, pf::Terrain::Mud);                    // any terrain but wall counts as open
+    assert((pf::mainAreaCellNear(m, 1, 1) == std::pair<int, int>{2, 2}));
+    assert((pf::mainAreaCellNear(pf::Map(5, 5, pf::Terrain::Wall), 1, 1) == std::pair<int, int>{1, 1}));
+
+    pf::MazeGenerator maze;
+    for (unsigned seed = 1; seed <= 20; ++seed) {
+        const pf::Map mz = maze.generate(31, 31, seed);
+        assert((pf::mainAreaCellNear(mz, 1, 1) == std::pair<int, int>{1, 1}));
+        assert((pf::mainAreaCellNear(mz, 29, 29) == std::pair<int, int>{29, 29}));
+    }
+}
+
 int main() {
     pf::contractsD();
     pf::RandomWallGenerator random;
@@ -125,6 +153,7 @@ int main() {
             std::cout << '\n';
         }
     }
+    testMainAreaCellNear();
     testBenchmark();
     testRoadEditor();
     std::cout << "All map and brush tests passed.\n";

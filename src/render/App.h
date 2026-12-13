@@ -35,7 +35,6 @@ private:
     std::optional<std::pair<int, int>> cellUnderMouse() const;   // W2  the cell under the mouse, if on the map
     std::optional<NodeId> openCellUnderMouse() const;   // W2  the same, only if it's not a wall
     void paintStroke(std::pair<int, int> to);      // W2  paints from the last drag position to `to`
-    NodeId connectedCellNear(int x, int y) const;  // W2  the open cell nearest (x, y) in the largest open area
 
     Map map_;                                      // W1
     GridGraph graph_{0, 0};                        // W1

@@ -2,6 +2,7 @@
 #include "Terrain.h"
 #include "core/Graph.h"
 #include <cassert>
+#include <utility>
 #include <vector>
 
 namespace pf {
@@ -42,5 +43,12 @@ public:
 private:
     Grid<Terrain> cells_;                         // W3 (was a std::vector in W1)
 };
+
+// W3  The open cell nearest (x, y) that is in the map's largest open area (4 directions, any
+// terrain but wall). Returns (x, y) itself when it's already there, and (x, y) unchanged when the
+// map has no open cell at all. On a tie, the first cell row by row wins.
+// Used by the App and the Benchmark to place start and goal, since corners in caves are often
+// sealed off from the rest of the map.
+std::pair<int, int> mainAreaCellNear(const Map& m, int x, int y);
 
 }

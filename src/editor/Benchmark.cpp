@@ -16,18 +16,24 @@ std::vector<BenchmarkRow> Benchmark::run(MapGenerator& gen, int mapCount, int si
 
     for (int seed = 1; seed <= mapCount; ++seed) {
         // Every algorithm searches the same map, so the comparison is fair
+        // Start and goal go in the inside corners, moved into the largest open area if a corner is
+        // sealed off (common in caves), the same rule the App uses
         Map map = gen.generate(size, size, static_cast<unsigned>(seed));
         map.set(1, 1, Terrain::Grass);
         map.set(size - 2, size - 2, Terrain::Grass);
+        const auto [sx, sy] = mainAreaCellNear(map, 1, 1);
+        const auto [gx, gy] = mainAreaCellNear(map, size - 2, size - 2);
         const GridGraph graph = map.toGraph();
-        const NodeId start = graph.id(1, 1), goal = graph.id(size - 2, size - 2);
+        const NodeId start = graph.id(sx, sy), goal = graph.id(gx, gy);
 
         for (std::size_t a = 0; a < names.size(); ++a) {
             std::unique_ptr<Pathfinder> pf = PathfinderFactory::create(names[a]);
             Path path;
             rows[a].avgMicros += timeIt([&] { path = findPath(*pf, graph, start, goal); });
             rows[a].avgExpanded += pf->stats().nodesExpanded;
-            if (!path.empty()) {                       // a walled-off goal is a failure, not cost 0
+            // No route is a failure, not cost 0. So is a map whose open area is a single cell, where
+            // start and goal end up on the same cell: there's no route to measure.
+            if (!path.empty() && start != goal) {
                 ++rows[a].successes;
                 costSum[a] += pf->stats().pathCost;
             }

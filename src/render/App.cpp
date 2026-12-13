@@ -9,8 +9,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
-#include <queue>
 
 namespace pf {
 
@@ -63,50 +61,15 @@ void App::newGridMap() {
         if (g->name() == settings_.mapType) generator_ = g.get();
     map_ = generator_->generate(kMapCols, kMapRows, seed_++);
     // Start and goal go in the inside corners. If a corner is cut off from the largest open
-    // area (common in caves), it moves to the nearest cell that is connected.
+    // area (common in caves), it moves to the nearest cell that is connected (D's helper).
     map_.set(1, 1, Terrain::Grass);
     map_.set(kMapCols - 2, kMapRows - 2, Terrain::Grass);
     graph_ = map_.toGraph();
-    start_ = connectedCellNear(1, 1);
-    goal_ = connectedCellNear(kMapCols - 2, kMapRows - 2);
+    const auto [sx, sy] = mainAreaCellNear(map_, 1, 1);
+    const auto [gx, gy] = mainAreaCellNear(map_, kMapCols - 2, kMapRows - 2);
+    start_ = graph_.id(sx, sy);
+    goal_ = graph_.id(gx, gy);
     stops_.clear();
-}
-
-NodeId App::connectedCellNear(int x, int y) const {
-    // Label every open cell with the open area it belongs to (a search from each unlabelled cell)
-    const int n = graph_.nodeCount();
-    std::vector<int> area(n, -1);
-    std::vector<int> areaSize;
-    for (NodeId s = 0; s < n; ++s) {
-        auto [sx, sy] = graph_.cell(s);
-        if (area[s] != -1 || map_.at(sx, sy) == Terrain::Wall) continue;
-        const int id = static_cast<int>(areaSize.size());
-        areaSize.push_back(0);
-        std::queue<NodeId> q;
-        q.push(s);
-        area[s] = id;
-        while (!q.empty()) {
-            const NodeId cur = q.front();
-            q.pop();
-            ++areaSize[id];
-            for (const Edge& e : graph_.neighbors(cur))
-                if (area[e.to] == -1) { area[e.to] = id; q.push(e.to); }
-        }
-    }
-    if (areaSize.empty()) return graph_.id(x, y);  // no open cell at all
-    const int largest = static_cast<int>(std::max_element(areaSize.begin(), areaSize.end()) - areaSize.begin());
-
-    const NodeId here = graph_.id(x, y);
-    if (area[here] == largest) return here;        // the usual case: the corner is already connected
-    NodeId best = here;
-    int bestDist = std::numeric_limits<int>::max();
-    for (NodeId id = 0; id < n; ++id) {
-        if (area[id] != largest) continue;
-        auto [cx, cy] = graph_.cell(id);
-        const int d = (cx - x) * (cx - x) + (cy - y) * (cy - y);
-        if (d < bestDist) { bestDist = d; best = id; }
-    }
-    return best;
 }
 
 void App::restartSearch() {

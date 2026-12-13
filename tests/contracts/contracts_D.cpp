@@ -81,8 +81,9 @@ void contractsD() {
     brush.paint(painted, 0, 0);
     assert(painted.at(0, 2) == Terrain::Water && painted.at(2, 2) == Terrain::Water); // (2,2) already painted
 
-    // W3: Benchmark: a map where the goal can't be reached counts toward time and nodes expanded,
-    // but not toward the cost; if every map fails, avgCost and successes are 0
+    // W3: Benchmark: a map with no route counts toward time and nodes expanded, but not toward
+    // the cost; if every map fails, avgCost and successes are 0. Sealed corners move into the
+    // largest open area, so every real map has a route.
     {
         class AllWalls : public MapGenerator {
         public:
@@ -90,9 +91,11 @@ void contractsD() {
             Map generate(int w, int h, unsigned) override { return Map(w, h, Terrain::Wall); }
         } walls;
         for (const BenchmarkRow& r : Benchmark().run(walls, 2, 7))
-            assert(r.successes == 0 && r.avgCost == 0 && r.avgExpanded > 0);
+            assert(r.successes == 0 && r.avgCost == 0);
         MazeGenerator mz;
         for (const BenchmarkRow& r : Benchmark().run(mz, 2, 9)) assert(r.successes == 2 && r.avgCost > 0);
+        CaveGenerator cv;                                // sealed corners move into the main open area
+        for (const BenchmarkRow& r : Benchmark().run(cv, 5, 31)) assert(r.successes == 5);
     }
 
     // W3: setRoadBlocked blocks both directions of a two-way road and one of a one-way road,
