@@ -3,8 +3,12 @@
 #include "core/FindPath.h"
 #include "core/Algorithm.h"
 #include "core/Graph.h"
+#include "gen/Generator.h"
 #include <cassert>
+#include <cmath>
+#include <iomanip>
 #include <iostream>
+#include <random>
 #include <memory>
 #include <string>
 #include <vector>
@@ -145,12 +149,94 @@ static void testTourEdgeCases() {
 // The factory: every name can be created and reports that same name; names are sorted
 static void testProblemFactory() {
     const std::vector<std::string> names = problemFactory().names();
-    assert((names == std::vector<std::string>{"Tour (exact)", "Waypoints"}));
+    assert((names == std::vector<std::string>{"Tour (exact)", "Tour (nearest neighbor)", "Waypoints"}));
     for (const std::string& name : names) {
         std::unique_ptr<Problem> p = problemFactory().create(name);
         assert(p && p->name() == name);
     }
     assert(problemFactory().create("Nope") == nullptr);
+}
+
+// Nearest neighbor gets trapped. Stops S, A, B, C; two-way roads S-A 6, A-B 6, B-C 5, S-C 5, S-B 5.
+// Cheapest routes: S-A 6, S-B 5, S-C 5, A-B 6, A-C 11 (through B or S), B-C 5. By hand:
+//   nearest neighbor: S -> B (5; B and C tie, B was given first) -> C (5) -> A (11) -> S (6) = 27
+//   exact:            S -> A (6) -> B (6) -> C (5) -> S (5)                                = 22
+static void testNearestNeighbor() {
+    Graph g;
+    for (int i = 0; i < 4; ++i) g.addNode();
+    const NodeId S = 0, A = 1, B = 2, C = 3;
+    g.addTwoWayEdge(S, A, 6);
+    g.addTwoWayEdge(A, B, 6);
+    g.addTwoWayEdge(B, C, 5);
+    g.addTwoWayEdge(S, C, 5);
+    g.addTwoWayEdge(S, B, 5);
+
+    TourProblem nn(TourProblem::Method::NearestNeighbor), exact(TourProblem::Method::BruteForce);
+    assert(nn.name() == "Tour (nearest neighbor)" && exact.name() == "Tour (exact)");
+    for (TourProblem* t : {&nn, &exact}) {
+        t->setPathfinder(std::make_unique<Dijkstra>());
+        t->setStops({S, A, B, C});
+    }
+    const ProblemResult greedy = nn.solve(g), best = exact.solve(g);
+    assert(greedy.totalCost == 27 && best.totalCost == 22);
+    assert((greedy.stopOrder == std::vector<NodeId>{S, B, C, A}));
+    assert(greedy.legs.size() == 4 && greedy.legs.back().back() == S);   // ends back at the start
+    assert((greedy.legs[2] == Path{C, B, A} || greedy.legs[2] == Path{C, S, A}));   // the 11 leg
+
+    // The same special cases as the exact tour, and no 9-stop limit
+    nn.setStops({});
+    assert(nn.solve(g).legs.empty());
+    nn.setStops({A});
+    assert(nn.solve(g).legs.size() == 1 && nn.solve(g).totalCost == 0);
+    nn.setStops({S, A});
+    assert(nn.solve(g).legs.size() == 2 && nn.solve(g).totalCost == 12);  // there and back
+    nn.setStops({S, A, B, C, S, A, B, C, S, A, B, C});                    // 12 stops
+    assert(!nn.solve(g).legs.empty());
+    const NodeId island = g.addNode();
+    nn.setStops({S, A, island, B});
+    assert(nn.solve(g).legs.empty() && nn.solve(g).totalCost == 0);      // unreachable stop
+    TourProblem noPf(TourProblem::Method::NearestNeighbor);
+    noPf.setStops({S, A});
+    assert(noPf.solve(g).legs.empty());
+}
+
+// For the report: nearest neighbor vs the exact tour on 50 generated maps with 7 stops each.
+// Nearest neighbor is never cheaper.
+static void testTourComparison() {
+    RandomWallGenerator gen;
+    int compared = 0, equal = 0;
+    double sumPercent = 0, worstPercent = 0;
+    for (unsigned seed = 1; seed <= 50; ++seed) {
+        Map map = gen.generate(40, 30, seed);
+        const GridGraph graph = map.toGraph();
+        std::mt19937 rng(seed);
+        std::vector<NodeId> stops;
+        while (stops.size() < 7) {                        // random cells, moved into the main open area
+            const auto [x, y] = mainAreaCellNear(map, 1 + static_cast<int>(rng() % 38), 1 + static_cast<int>(rng() % 28));
+            stops.push_back(graph.id(x, y));
+        }
+        TourProblem nn(TourProblem::Method::NearestNeighbor), exact(TourProblem::Method::BruteForce);
+        for (TourProblem* t : {&nn, &exact}) {
+            t->setPathfinder(std::make_unique<Dijkstra>());
+            t->setStops(stops);
+        }
+        const ProblemResult a = nn.solve(graph), b = exact.solve(graph);
+        if (b.legs.empty() || a.legs.empty()) continue;
+        assert(a.totalCost >= b.totalCost - 1e-3f);       // never cheaper than the exact tour
+        ++compared;
+        const double percent = 100.0 * (a.totalCost - b.totalCost) / b.totalCost;
+        sumPercent += percent;
+        worstPercent = std::max(worstPercent, percent);
+        if (std::fabs(a.totalCost - b.totalCost) < 1e-3f) ++equal;
+    }
+    if (compared == 0) {
+        std::cout << "Nearest neighbor vs exact tour: comparison unavailable\n";
+        return;
+    }
+    std::cout << std::fixed << std::setprecision(1) << "Nearest neighbor vs exact tour (" << compared << " maps, 7 stops): "
+              << sumPercent / compared << "% more on average, " << worstPercent << "% at worst, equal on "
+              << equal << "\n";
+    assert(compared >= 40);
 }
 
 int main() {
@@ -219,6 +305,8 @@ int main() {
     testTourReturnMatters();
     testTourEdgeCases();
     testProblemFactory();
+    testNearestNeighbor();
+    testTourComparison();
 
     std::cout << "test_problems: all passed\n";
 

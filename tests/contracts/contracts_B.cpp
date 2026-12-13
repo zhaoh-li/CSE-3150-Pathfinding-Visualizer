@@ -42,5 +42,18 @@ void contractsB() {
         }
         assert(problemFactory().create("No such mode") == nullptr);
     }
+
+    // W3: the nearest-neighbor tour ends at the start, its total is the sum of its legs, and it's
+    // never cheaper than the exact tour
+    {
+        TourProblem nn(TourProblem::Method::NearestNeighbor), exact(TourProblem::Method::BruteForce);
+        for (TourProblem* tp : {&nn, &exact}) {
+            tp->setPathfinder(std::make_unique<Dijkstra>());
+            tp->setStops({0, 2, 1});
+        }
+        ProblemResult a = nn.solve(g), b = exact.solve(g);
+        assert(!a.legs.empty() && a.legs.back().back() == 0 && a.totalCost == 6);
+        assert(a.totalCost >= b.totalCost);
+    }
 }
 }

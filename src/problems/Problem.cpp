@@ -74,6 +74,7 @@ const Factory<Problem>& problemFactory() {
         Factory<Problem> f;
         f.add("Waypoints", [] { return std::make_unique<WaypointProblem>(); });
         f.add("Tour (exact)", [] { return std::make_unique<TourProblem>(TourProblem::Method::BruteForce); });
+        f.add("Tour (nearest neighbor)", [] { return std::make_unique<TourProblem>(TourProblem::Method::NearestNeighbor); });
         return f;
     }();
     return factory;
