@@ -22,6 +22,11 @@ void legendItem(const char* label, Color c) {
 }
 }  // namespace
 
+void UI::setLegs(std::vector<std::string> labels) {
+    legs_ = std::move(labels);
+    if (clickedLeg_ >= static_cast<int>(legs_.size())) clickedLeg_ = -1;   // never point past the list
+}
+
 UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& algorithmNames,
                       const std::vector<std::string>& modeNames) {
     // Buttons are one-frame events: clear them before reading this frame's clicks
@@ -149,6 +154,24 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
     }
 
     if (!grid && routeStats_) routeStats_();             // D's distance, time and streets
+
+    // One row per leg, in its map color. Hovering a row highlights that leg; clicking keeps it.
+    int hoveredLeg = -1;
+    if (!legs_.empty() && !mst) {
+        ImGui::SeparatorText("Legs");
+        ImGui::TextDisabled("Hover or click a leg to highlight it.");
+        const int colors = static_cast<int>(sizeof(kLegColors) / sizeof(kLegColors[0]));
+        for (int i = 0; i < static_cast<int>(legs_.size()); ++i) {
+            ImGui::PushID(i);
+            ImGui::ColorButton("##leg", toImGui(kLegColors[i % colors]),
+                               ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop, ImVec2(14, 14));
+            ImGui::SameLine();
+            if (ImGui::Selectable(legs_[i].c_str(), clickedLeg_ == i)) clickedLeg_ = (clickedLeg_ == i ? -1 : i);
+            if (ImGui::IsItemHovered()) hoveredLeg = i;
+            ImGui::PopID();
+        }
+    }
+    settings_.highlightLeg = legs_.empty() ? -1 : (hoveredLeg >= 0 ? hoveredLeg : clickedLeg_);
 
     ImGui::SeparatorText("Legend");
     if (grid) {

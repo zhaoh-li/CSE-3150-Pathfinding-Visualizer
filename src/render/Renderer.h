@@ -25,7 +25,9 @@ public:
     Vector2 screenToWorld(Vector2 mouse) const;                          // W2  for clicks
     Vector2 worldToRoad(Vector2 world) const;                            // W3  world -> road map meters
     void drawPath(const Graph& g, const Path& p);                        // W2  a line through a finished path
-    void drawResult(const Graph& g, const ProblemResult& r);             // W2  legs, one color each; W3: + MST edges
+    // W2  legs, one color each; W3: + MST edges, nested widths, and highlight = one leg drawn bold over
+    //     faded others (-1 = none)
+    void drawResult(const Graph& g, const ProblemResult& r, int highlight = -1);
     void updateCamera();                                                 // W1  pan + zoom (call only when
                                                                          //     the mouse is over the map)
     void beginWorld();                                                   // W1  start drawing in map space:
@@ -34,7 +36,7 @@ public:
 private:
     Vector2 pointOf(const Graph& g, NodeId id) const;                    // W3  a node's position in the world
     float width(float gridCells, float roadPixels) const;                // W3  a line or marker size
-    void drawLine(const Graph& g, const Path& p, float thickness, Color c) const;
+    void drawLine(const Graph& g, const Path& p, float thickness, Color c, bool outline = true) const;
     Camera2D camera_{Vector2{0, 0}, Vector2{0, 0}, 0.0f, 1.0f};   // offset, target, rotation, zoom
     float cellSize_ = 16.0f;
     bool road_ = false;                                                  // W3  drawing a road map?

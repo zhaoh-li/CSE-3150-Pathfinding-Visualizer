@@ -26,6 +26,18 @@ const std::vector<std::string>& modeNames() {
     return names;
 }
 
+// The cost of walking a path: the cheapest edge between each pair of nodes, as the search used
+Cost pathCost(const Graph& g, const Path& p) {
+    Cost total = 0;
+    for (std::size_t i = 1; i < p.size(); ++i) {
+        Cost best = -1;
+        for (const Edge& e : g.neighbors(p[i - 1]))
+            if (e.to == p[i] && (best < 0 || e.weight < best)) best = e.weight;
+        if (best > 0) total += best;
+    }
+    return total;
+}
+
 bool isTour(const std::string& mode) { return mode.rfind("Tour", 0) == 0; }   // "Tour (exact)", "Tour (nearest neighbor)"
 
 // 60 x 45 cells at 16 px fill the 960 x 720 map area exactly
@@ -200,6 +212,29 @@ void App::clearResult() {
     problem_.reset();
     result_.reset();
     message_.clear();
+    ui_.clearLegSelection();                       // a highlighted leg belongs to the old result
+}
+
+// The Legs list: "1: Start -> 1  (34)". Positions in stopOrder match the numbers on the map: the
+// start is first, waypoints end at the goal, and a tour's last leg returns to the start.
+std::vector<std::string> App::legLabels() const {
+    std::vector<std::string> labels;
+    if (!result_ || settings_.mode == "MST") return labels;
+    const std::vector<NodeId>& order = result_->stopOrder;
+    const bool tour = isTour(settings_.mode);
+    auto name = [&](std::size_t k) -> std::string {
+        if (k == 0 || k == order.size()) return "Start";              // k == size: a tour back home
+        if (!tour && k + 1 == order.size()) return "Goal";
+        return std::to_string(k);
+    };
+    const char* unit = source_ == MapSource::Grid ? "" : " s";
+    for (std::size_t i = 0; i < result_->legs.size(); ++i) {
+        std::string label = std::to_string(i + 1) + ": ";
+        label += i + 1 <= order.size() ? name(i) + " -> " + name(i + 1) : "Leg";
+        label += "  (" + std::to_string(static_cast<long>(std::lround(pathCost(activeGraph(), result_->legs[i])))) + unit + ")";
+        labels.push_back(label);
+    }
+    return labels;
 }
 
 void App::solveProblem() {
@@ -410,7 +445,7 @@ void App::draw() {
         if (pf_) renderer_.drawSearch(g, *pf_);
         if (pf_ && searchDone_) renderer_.drawPath(g, pf_->path());
     } else if (result_) {
-        renderer_.drawResult(g, *result_);
+        renderer_.drawResult(g, *result_, settings_.highlightLeg);
     }
     // MST covers the whole map, so no markers. Tours return to the start, so no goal.
     const bool mst = settings_.mode == "MST", tour = isTour(settings_.mode);
@@ -429,6 +464,7 @@ void App::draw() {
     rlImGuiBegin();
     ui_.setStatus(searchStatus());
     ui_.setMessage(message_);
+    ui_.setLegs(legLabels());
     settings_ = ui_.draw(shownStats(), PathfinderFactory::names(), modeNames());
     rlImGuiEnd();
 

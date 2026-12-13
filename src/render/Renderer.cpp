@@ -170,9 +170,10 @@ void Renderer::drawStops(const Graph& g, const std::vector<NodeId>& stops) {
 // A thick line through a path's nodes, over a slightly wider dark outline so it stands out from
 // roads, search squares and other legs. The whole outline goes down first: outlining one segment at
 // a time would draw each outline over the colored line where it meets the segment before.
-void Renderer::drawLine(const Graph& g, const Path& p, float thickness, Color c) const {
-    const float outline = thickness + width(0.1f, 2.0f);
-    for (const auto& [size, color] : {std::pair{outline, kLineOutline}, std::pair{thickness, c}}) {
+void Renderer::drawLine(const Graph& g, const Path& p, float thickness, Color c, bool outline) const {
+    const float outer = thickness + width(0.1f, 2.0f);
+    for (const auto& [size, color] : {std::pair{outer, kLineOutline}, std::pair{thickness, c}}) {
+        if (!outline && size == outer) continue;
         if (!p.empty()) DrawCircleV(pointOf(g, p.front()), size / 2, color);
         for (std::size_t i = 1; i < p.size(); ++i) {
             DrawLineEx(pointOf(g, p[i - 1]), pointOf(g, p[i]), size, color);
@@ -185,7 +186,7 @@ void Renderer::drawPath(const Graph& g, const Path& p) {
     drawLine(g, p, width(0.2f, 3.0f), kRouteLine);
 }
 
-void Renderer::drawResult(const Graph& g, const ProblemResult& r) {
+void Renderer::drawResult(const Graph& g, const ProblemResult& r, int highlight) {
     for (const auto& [a, b] : r.treeEdges)                // MST: a thin line per tree edge
         DrawLineEx(pointOf(g, a), pointOf(g, b), width(0.15f, 2.0f), kTreeEdge);
     // Nested widths: the first leg is the widest and each later one narrower, drawn on top, so where
@@ -193,6 +194,16 @@ void Renderer::drawResult(const Graph& g, const ProblemResult& r) {
     const std::size_t colors = sizeof(kLegColors) / sizeof(kLegColors[0]);
     const std::size_t n = r.legs.size();
     const float base = width(0.25f, 4.0f);
+    if (highlight >= 0 && static_cast<std::size_t>(highlight) < n) {
+        // One leg picked in the panel: the others faded, thin and unoutlined, the picked one bold on top
+        for (std::size_t i = 0; i < n; ++i) {
+            Color faded = kLegColors[i % colors];
+            faded.a = 70;
+            drawLine(g, r.legs[i], base, faded, false);
+        }
+        drawLine(g, r.legs[highlight], base * 2, kLegColors[highlight % colors]);
+        return;
+    }
     for (std::size_t i = 0; i < n; ++i) {
         const float scale = n > 1 ? 1.0f + 2.0f * static_cast<float>(n - 1 - i) / static_cast<float>(n - 1) : 1.0f;
         drawLine(g, r.legs[i], base * scale, kLegColors[i % colors]);

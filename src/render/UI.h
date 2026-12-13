@@ -29,6 +29,8 @@ public:
         std::string mode = "Shortest path";                        // W2  "Shortest path" or a problemFactory() name
         bool  solve = false;                                       // W2  one-frame: Solve in a problem mode
         MapSource source = MapSource::Grid;                        // W3
+        int highlightLeg = -1;                                     // W3  the leg under the mouse in the Legs
+                                                                   //     list, else the clicked one; -1 = none
     };
     // stats.nodesExpanded < 0 shows as "-" (problem modes don't report it)
     Settings draw(const RunStats& stats,
@@ -47,6 +49,10 @@ public:
     void setRouteStats(std::function<void()> section) { routeStats_ = std::move(section); }
     void setMessage(std::string text) { message_ = std::move(text); }   // W3  shown above the stats; "" = none
     void setSource(MapSource s) { settings_.source = s; }                // W3  e.g. back to Grid if a load fails
+    // W3  one line per leg of the shown result ("1: Start -> 1  (34 s)"), set each frame; empty = no list.
+    //     A clicked leg stays highlighted until it's clicked again or the result is cleared.
+    void setLegs(std::vector<std::string> labels);
+    void clearLegSelection() { clickedLeg_ = -1; settings_.highlightLeg = -1; }
 private:
     Settings settings_;      // what persists between frames; the one-frame flags are cleared each frame
     SearchStatus status_ = SearchStatus::Ready;
@@ -54,6 +60,8 @@ private:
     std::function<void()> gridTools_, roadTools_, routeStats_;
     std::vector<std::string> mapTypes_;
     std::string message_;
+    std::vector<std::string> legs_;
+    int clickedLeg_ = -1;
 };
 
 }

@@ -44,6 +44,7 @@ private:
     const Graph& activeGraph() const;              // W3  the road graph if one is loaded, else graph_
     float heuristicScale() const;                  // W3  1 on the grid, E's scale on a road map
     Path shownRoute() const;                       // W3  for D's route stats
+    std::vector<std::string> legLabels() const;    // W3  the panel's Legs list
 
     Map map_;                                      // W1
     GridGraph graph_{0, 0};                        // W1
