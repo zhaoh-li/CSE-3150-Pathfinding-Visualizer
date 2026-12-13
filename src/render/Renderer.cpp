@@ -5,6 +5,7 @@
 #include "raymath.h"
 #include <algorithm>
 #include <string>
+#include <utility>
 
 namespace pf {
 
@@ -154,11 +155,17 @@ void Renderer::drawStops(const Graph& g, const std::vector<NodeId>& stops) {
     }
 }
 
-// A thick line through a path's nodes
+// A thick line through a path's nodes, over a slightly wider dark outline so it stands out from
+// roads, search squares and other legs. The whole outline goes down first: outlining one segment at
+// a time would draw each outline over the colored line where it meets the segment before.
 void Renderer::drawLine(const Graph& g, const Path& p, float thickness, Color c) const {
-    for (std::size_t i = 1; i < p.size(); ++i) {
-        DrawLineEx(pointOf(g, p[i - 1]), pointOf(g, p[i]), thickness, c);
-        DrawCircleV(pointOf(g, p[i]), thickness / 2, c);  // rounds the corners
+    const float outline = thickness + width(0.1f, 2.0f);
+    for (const auto& [size, color] : {std::pair{outline, kLineOutline}, std::pair{thickness, c}}) {
+        if (!p.empty()) DrawCircleV(pointOf(g, p.front()), size / 2, color);
+        for (std::size_t i = 1; i < p.size(); ++i) {
+            DrawLineEx(pointOf(g, p[i - 1]), pointOf(g, p[i]), size, color);
+            DrawCircleV(pointOf(g, p[i]), size / 2, color);   // rounds the corners
+        }
     }
 }
 

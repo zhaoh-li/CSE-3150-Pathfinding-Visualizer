@@ -20,6 +20,7 @@ constexpr Color kStop{255, 255, 255, 255};
 constexpr Color kStopText{20, 20, 24, 255};
 constexpr Color kRouteLine{255, 255, 255, 230};
 constexpr Color kTreeEdge{255, 255, 255, 200};          // MST edges
+constexpr Color kLineOutline{20, 20, 24, 255};          // dark edge under routes and legs
 // Road maps
 constexpr Color kRoad{170, 170, 180, 255};
 constexpr Color kBlockedRoad{230, 40, 40, 255};
