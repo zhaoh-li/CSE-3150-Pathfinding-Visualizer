@@ -22,14 +22,26 @@ void legendItem(const char* label, Color c) {
 }
 }  // namespace
 
-UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& algorithmNames) {
+UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& algorithmNames,
+                      const std::vector<std::string>& modeNames) {
     // Buttons are one-frame events: clear them before reading this frame's clicks
-    settings_.newMap = settings_.reset = settings_.stepOnce = settings_.clearStops = false;
+    settings_.newMap = settings_.reset = settings_.stepOnce = settings_.clearStops = settings_.solve = false;
+    const bool animated = (settings_.mode == "Shortest path");   // the only mode that steps and plays
 
     ImGui::SetNextWindowPos(ImVec2(static_cast<float>(kMapW), 0.0f));
     ImGui::SetNextWindowSize(ImVec2(static_cast<float>(kPanelW), static_cast<float>(kWindowH)));
     ImGui::Begin("Pathfinding Visualizer", nullptr,
                  ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+
+    ImGui::SeparatorText("Mode");
+    if (ImGui::BeginCombo("##mode", settings_.mode.c_str())) {
+        for (const std::string& name : modeNames) {
+            const bool selected = (name == settings_.mode);
+            if (ImGui::Selectable(name.c_str(), selected)) settings_.mode = name;
+            if (selected) ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
 
     ImGui::SeparatorText("Algorithm");
     if (ImGui::BeginCombo("##algorithm", settings_.algorithm.c_str())) {
@@ -48,14 +60,22 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
         ImGui::SetTooltip("0 = Dijkstra, 1 = A* (cheapest route), above 1 = faster, maybe costlier");
 
     ImGui::SeparatorText("Playback");
-    if (ImGui::Button(settings_.playing ? "Pause" : "Play", ImVec2(80, 0)))
-        settings_.playing = !settings_.playing;
+    if (animated) {
+        if (ImGui::Button(settings_.playing ? "Pause" : "Play", ImVec2(80, 0)))
+            settings_.playing = !settings_.playing;
+    } else if (ImGui::Button("Solve", ImVec2(80, 0))) {
+        settings_.solve = true;                          // problem modes solve all at once
+    }
     ImGui::SameLine();
+    ImGui::BeginDisabled(!animated);
     if (ImGui::Button("Step", ImVec2(80, 0))) settings_.stepOnce = true;
+    ImGui::EndDisabled();
     ImGui::SameLine();
     if (ImGui::Button("Reset", ImVec2(80, 0))) settings_.reset = true;
+    ImGui::BeginDisabled(!animated);
     ImGui::SliderFloat("Steps / sec", &settings_.speed, 1.0f, 200.0f, "%.0f",
                        ImGuiSliderFlags_Logarithmic);
+    ImGui::EndDisabled();
 
     ImGui::SeparatorText("Map");
     if (ImGui::BeginCombo("##maptype", settings_.mapType.c_str())) {
@@ -90,14 +110,15 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
 
     ImGui::SeparatorText("Stats");
     switch (status_) {
-        case SearchStatus::Ready:   ImGui::TextDisabled("Ready: press Play or Step"); break;
+        case SearchStatus::Ready:   ImGui::TextDisabled(animated ? "Ready: press Play or Step" : "Ready: press Solve"); break;
         case SearchStatus::Running: ImGui::TextColored(toImGui(kFrontier), "Running..."); break;
         case SearchStatus::Paused:  ImGui::TextColored(toImGui(kFrontier), "Paused"); break;
         case SearchStatus::Found:   ImGui::TextColored(toImGui(kStart), "Finished: path found"); break;
         case SearchStatus::NoRoute: ImGui::TextColored(toImGui(kGoal), "Finished: no route"); break;
     }
     const bool found = (status_ == SearchStatus::Found);    // cost and length only mean something then
-    ImGui::Text("Nodes expanded: %d", stats.nodesExpanded);
+    if (stats.nodesExpanded >= 0) ImGui::Text("Nodes expanded: %d", stats.nodesExpanded);
+    else ImGui::TextDisabled("Nodes expanded: -");
     ImGui::Text("Search time:    %.0f us", stats.micros);           // us = microseconds
     if (found) {
         ImGui::Text("Path cost:      %.0f", static_cast<double>(stats.pathCost));

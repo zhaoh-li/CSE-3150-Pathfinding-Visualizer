@@ -15,6 +15,8 @@
 namespace pf {
 
 namespace {
+const std::vector<std::string> kModeNames = {"Shortest path", "Waypoints"};
+
 // 60 x 45 cells at 16 px fill the 960 x 720 map area exactly
 constexpr int kMapCols = 60;
 constexpr int kMapRows = 45;
@@ -108,6 +110,7 @@ NodeId App::connectedCellNear(int x, int y) const {
 }
 
 void App::restartSearch() {
+    clearResult();                                 // any restart also invalidates a problem's result
     pf_ = makePathfinder(settings_.algorithm, settings_.weight);
     appliedWeight_ = settings_.weight;
     pf_->start(graph_, start_, goal_);
@@ -129,10 +132,42 @@ void App::pausePlayback() {
 }
 
 SearchStatus App::searchStatus() const {
+    if (settings_.mode != "Shortest path") {      // problem modes: solved or not
+        if (!result_) return SearchStatus::Ready;
+        return result_->legs.empty() ? SearchStatus::NoRoute : SearchStatus::Found;
+    }
     if (!pf_) return SearchStatus::Ready;
     if (searchDone_) return pf_->path().empty() ? SearchStatus::NoRoute : SearchStatus::Found;
     if (settings_.playing) return SearchStatus::Running;
     return pf_->stats().nodesExpanded > 0 ? SearchStatus::Paused : SearchStatus::Ready;
+}
+
+void App::clearResult() {
+    problem_.reset();
+    result_.reset();
+}
+
+void App::solveProblem() {
+    // Waypoints: start -> stops in click order -> goal, with the chosen algorithm and weight.
+    // The problem gets its own pathfinder, separate from the animated one.
+    problem_ = std::make_unique<WaypointProblem>();
+    problem_->setPathfinder(makePathfinder(settings_.algorithm, settings_.weight));
+    std::vector<NodeId> visit{start_};
+    visit.insert(visit.end(), stops_.begin(), stops_.end());
+    visit.push_back(goal_);
+    problem_->setStops(visit);
+    result_ = problem_->solve(graph_);
+}
+
+RunStats App::shownStats() const {
+    if (settings_.mode == "Shortest path") return pf_ ? pf_->stats() : RunStats{};
+    RunStats s;
+    s.nodesExpanded = -1;                          // problems don't report it: the panel shows "-"
+    if (!result_) return s;
+    s.pathCost = result_->totalCost;
+    for (const Path& leg : result_->legs) s.pathLength += static_cast<int>(leg.size()) - 1;
+    s.micros = result_->micros;
+    return s;
 }
 
 void App::handleInput() {
@@ -153,6 +188,7 @@ void App::handleInput() {
     if (!cell) return;                             // off the map, or a wall
     if (shift) {
         stops_.push_back(*cell);                   // shift-click: add a stop, whatever the tool
+        clearResult();                             // the route no longer matches the stops
         return;
     }
     if (settings_.tool == MouseTool::Start) start_ = *cell;
@@ -180,7 +216,8 @@ void App::paintStroke(std::pair<int, int> to) {
     if (lastPaint_ && from == to) return;          // still on the same cell: nothing new to paint
     lastPaint_ = to;
 
-    pf_.reset();                                   // drop the search BEFORE its graph changes
+    pf_.reset();                                   // drop the searches BEFORE their graph changes
+    clearResult();
 
     // The start and goal stay open: remember them, and undo a wall painted over them
     auto [sx, sy] = graph_.cell(start_);
@@ -212,16 +249,28 @@ void App::paintStroke(std::pair<int, int> to) {
 void App::update() {
     // A new map, Reset, or a different algorithm restarts the search, paused at the start.
     if (settings_.newMap) {
-        pf_.reset();                               // drop the old search before its graph is replaced
+        pf_.reset();                               // drop the old searches before their graph is replaced
+        clearResult();
         newGridMap();
         restartSearch();
         pausePlayback();
         return;
     }
-    if (settings_.clearStops) stops_.clear();
+    if (settings_.clearStops) { stops_.clear(); clearResult(); }
+    if (settings_.mode != shownMode_) {          // switching modes starts over, paused
+        shownMode_ = settings_.mode;
+        restartSearch();
+        pausePlayback();
+        return;
+    }
     if (settings_.reset || settings_.algorithm != pf_->name() || settings_.weight != appliedWeight_) {
         restartSearch();
         pausePlayback();
+        return;
+    }
+
+    if (settings_.mode != "Shortest path") {       // problem modes don't step: Solve runs them at once
+        if (settings_.solve) solveProblem();
         return;
     }
 
@@ -244,14 +293,19 @@ void App::draw() {
 
     renderer_.beginWorld();                        // map space, clipped to the map area
     renderer_.drawMap(map_);
-    if (pf_) renderer_.drawSearch(graph_, *pf_);
+    if (settings_.mode == "Shortest path") {
+        if (pf_) renderer_.drawSearch(graph_, *pf_);
+        if (pf_ && searchDone_) renderer_.drawPath(graph_, pf_->path());
+    } else if (result_) {
+        renderer_.drawResult(graph_, *result_);
+    }
     renderer_.drawMarkers(graph_, start_, goal_);
     renderer_.drawStops(graph_, stops_);
     renderer_.endWorld();
 
     rlImGuiBegin();
     ui_.setStatus(searchStatus());
-    settings_ = ui_.draw(pf_ ? pf_->stats() : RunStats{}, PathfinderFactory::names());
+    settings_ = ui_.draw(shownStats(), PathfinderFactory::names(), kModeNames);
     rlImGuiEnd();
 
     EndDrawing();

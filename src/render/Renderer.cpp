@@ -84,6 +84,30 @@ void Renderer::drawStops(const GridGraph& g, const std::vector<NodeId>& stops) {
     }
 }
 
+namespace {
+// A thick line through the centres of a path's nodes (grid nodes sit at x, y = their cell)
+void drawLine(const Graph& g, const Path& p, float cellSize, float thickness, Color c) {
+    auto centre = [&](NodeId id) {
+        const Node& n = g.node(id);
+        return Vector2{(n.x + 0.5f) * cellSize, (n.y + 0.5f) * cellSize};
+    };
+    for (std::size_t i = 1; i < p.size(); ++i) {
+        DrawLineEx(centre(p[i - 1]), centre(p[i]), thickness, c);
+        DrawCircleV(centre(p[i]), thickness / 2, c);     // rounds the corners
+    }
+}
+}  // namespace
+
+void Renderer::drawPath(const Graph& g, const Path& p) {
+    drawLine(g, p, cellSize_, cellSize_ * 0.2f, kRouteLine);
+}
+
+void Renderer::drawResult(const Graph& g, const ProblemResult& r) {
+    const std::size_t colors = sizeof(kLegColors) / sizeof(kLegColors[0]);
+    for (std::size_t i = 0; i < r.legs.size(); ++i)
+        drawLine(g, r.legs[i], cellSize_, cellSize_ * 0.3f, kLegColors[i % colors]);
+}
+
 Vector2 Renderer::screenToWorld(Vector2 mouse) const { return GetScreenToWorld2D(mouse, camera_); }
 
 void Renderer::updateCamera() {

@@ -23,9 +23,13 @@ public:
         MouseTool tool = MouseTool::Start;                         // W2
         bool  clearStops = false;                                  // W2  one-frame button
         std::string mapType = "Random Walls";                      // W2  a generator's name()
+        std::string mode = "Shortest path";                        // W2  "Shortest path" or "Waypoints"
+        bool  solve = false;                                       // W2  one-frame: Solve in a problem mode
     };
+    // stats.nodesExpanded < 0 shows as "-" (problem modes don't report it)
     Settings draw(const RunStats& stats,
-                  const std::vector<std::string>& algorithmNames);   // W1
+                  const std::vector<std::string>& algorithmNames,    // W1
+                  const std::vector<std::string>& modeNames);        // W2  W3: + problemFactory().names()
     void setPlaying(bool playing) { settings_.playing = playing; }         // the app pauses when a search ends
     void setAlgorithm(const std::string& name) { settings_.algorithm = name; }   // shows the fallback, if used
     void setStatus(SearchStatus status) { status_ = status; }                    // set each frame before draw()
