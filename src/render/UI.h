@@ -9,6 +9,9 @@ namespace pf {
 // What the left mouse button does on the map
 enum class MouseTool { Start, Goal, Paint };                          // W2
 
+// Which map is shown: the generated grid, or the campus road map in a travel mode
+enum class MapSource { Grid, RoadWalk, RoadDrive };                 // W3
+
 // What the status line shows
 enum class SearchStatus { Ready, Running, Paused, Found, NoRoute };   // W1
 
@@ -25,6 +28,7 @@ public:
         std::string mapType = "Random Walls";                      // W2  a generator's name()
         std::string mode = "Shortest path";                        // W2  "Shortest path" or a problemFactory() name
         bool  solve = false;                                       // W2  one-frame: Solve in a problem mode
+        MapSource source = MapSource::Grid;                        // W3
     };
     // stats.nodesExpanded < 0 shows as "-" (problem modes don't report it)
     Settings draw(const RunStats& stats,
@@ -37,6 +41,7 @@ public:
     void setBrushSection(std::function<void()> section) { brushSection_ = std::move(section); }
     void setMapTypes(std::vector<std::string> names) { mapTypes_ = std::move(names); }   // set once
     void setMessage(std::string text) { message_ = std::move(text); }   // W3  shown above the stats; "" = none
+    void setSource(MapSource s) { settings_.source = s; }                // W3  e.g. back to Grid if a load fails
 private:
     Settings settings_;      // what persists between frames; the one-frame flags are cleared each frame
     SearchStatus status_ = SearchStatus::Ready;

@@ -4,6 +4,8 @@
 #include "Layout.h"
 #include "core/Algorithm.h"
 #include "problems/Tour.h"
+#include "geo/OsmLoader.h"
+#include "geo/Places.h"
 #include "imgui.h"
 #include "raylib.h"
 #include "rlImGui.h"
@@ -30,13 +32,17 @@ bool isTour(const std::string& mode) { return mode.rfind("Tour", 0) == 0; }   //
 constexpr int kMapCols = 60;
 constexpr int kMapRows = 45;
 
+// E's campus roads. The path is relative, so the app runs from the pathfinder folder.
+constexpr const char* kRoadFile = "data/uconn_storrs_roads.json";
+
 // The single place a pathfinder is created. If the name doesn't exist, fall back to the
-// first algorithm in the factory instead of crashing. Every new pathfinder gets the weight
-// right away (only A* uses it), so it can never be forgotten.
-std::unique_ptr<Pathfinder> makePathfinder(const std::string& name, float weight) {
+// first algorithm in the factory instead of crashing. Every new pathfinder gets the weight and
+// the heuristic scale right away (only A* and Greedy use them), so they can never be forgotten.
+std::unique_ptr<Pathfinder> makePathfinder(const std::string& name, float weight, float scale) {
     std::unique_ptr<Pathfinder> pf = PathfinderFactory::create(name);
     if (!pf) pf = PathfinderFactory::create(PathfinderFactory::names().front());
     pf->setWeight(weight);
+    pf->setHeuristicScale(scale);
     return pf;
 }
 }  // namespace
@@ -76,18 +82,79 @@ void App::newGridMap() {
     map_.set(1, 1, Terrain::Grass);
     map_.set(kMapCols - 2, kMapRows - 2, Terrain::Grass);
     graph_ = map_.toGraph();
+    placeGridMarkers();
+}
+
+// Start and goal in the grid's inside corners (moved into the largest open area if sealed off),
+// and no stops. Uses the map's own size, since a loaded map can be any size.
+void App::placeGridMarkers() {
     const auto [sx, sy] = mainAreaCellNear(map_, 1, 1);
-    const auto [gx, gy] = mainAreaCellNear(map_, kMapCols - 2, kMapRows - 2);
+    const auto [gx, gy] = mainAreaCellNear(map_, map_.width() - 2, map_.height() - 2);
     start_ = graph_.id(sx, sy);
     goal_ = graph_.id(gx, gy);
     stops_.clear();
 }
 
+const Graph& App::activeGraph() const {
+    if (roadMap_) return roadMap_->graph;
+    return graph_;
+}
+
+float App::heuristicScale() const { return roadMap_ ? roadMap_->heuristicScale : 1.0f; }
+
+// Drop everything that points at the current graph. Call BEFORE the graph changes or goes away.
+void App::resetSearch() {
+    pf_.reset();
+    clearResult();
+}
+
+// Switch between the grid and the campus road map. Start, goal and stops go back to defaults, so
+// no old node ID survives the switch. If the road map can't be loaded, stay on the grid.
+void App::setSource(MapSource s) {
+    resetSearch();
+    std::string error;
+    if (s == MapSource::Grid) {
+        roadMap_.reset();
+        renderer_.useGrid();
+        placeGridMarkers();
+    } else if (!loadRoadMap(kRoadFile, s == MapSource::RoadWalk ? TravelMode::Walk : TravelMode::Drive)) {
+        error = std::string("Couldn't load ") + kRoadFile + ". Run the app from the pathfinder folder.";
+        s = MapSource::Grid;
+        roadMap_.reset();
+        renderer_.useGrid();
+        placeGridMarkers();
+    }
+    source_ = s;
+    settings_.source = s;
+    ui_.setSource(s);
+    restartSearch();
+    pausePlayback();
+    message_ = error;                              // after the restart, which clears old messages
+}
+
+// Load E's road map in a travel mode. Start and goal default to two campus places, so a route
+// shows right away. Returns false (and changes nothing) if the file can't be loaded.
+bool App::loadRoadMap(const std::string& path, TravelMode mode) {
+    resetSearch();                                 // before the old road graph goes away
+    std::optional<RoadMap> loaded = OsmLoader::load(path, mode);
+    if (!loaded) return false;
+    roadMap_ = std::move(loaded);
+    renderer_.useRoadMap(roadMap_->graph);
+    const auto place = [&](const char* name, NodeId fallback) {
+        const auto it = roadMap_->places.find(name);
+        return it != roadMap_->places.end() ? it->second : fallback;
+    };
+    start_ = place("Library", 0);
+    goal_ = place("Dorm (South Campus)", roadMap_->graph.nodeCount() - 1);
+    stops_.clear();
+    return true;
+}
+
 void App::restartSearch() {
     clearResult();                                 // any restart also invalidates a problem's result
-    pf_ = makePathfinder(settings_.algorithm, settings_.weight);
+    pf_ = makePathfinder(settings_.algorithm, settings_.weight, heuristicScale());
     appliedWeight_ = settings_.weight;
-    pf_->start(graph_, start_, goal_);
+    pf_->start(activeGraph(), start_, goal_);
     searchDone_ = false;
     stepBudget_ = 0.0f;
     settings_.algorithm = pf_->name();             // keep the panel in sync if the fallback was used
@@ -134,7 +201,7 @@ void App::solveProblem() {
     problem_ = problemFactory().create(settings_.mode);
     if (!problem_) return;
     // Each problem gets its own pathfinder, separate from the animated one (MST ignores it)
-    problem_->setPathfinder(makePathfinder(settings_.algorithm, settings_.weight));
+    problem_->setPathfinder(makePathfinder(settings_.algorithm, settings_.weight, heuristicScale()));
     // Waypoints: start -> stops in click order -> goal. Tours: start and the stops, then back to
     // the start, so no goal. MST: the whole map, no stops.
     std::vector<NodeId> visit;
@@ -144,7 +211,7 @@ void App::solveProblem() {
         if (!isTour(settings_.mode)) visit.push_back(goal_);
     }
     problem_->setStops(visit);
-    result_ = problem_->solve(graph_);
+    result_ = problem_->solve(activeGraph());
 }
 
 RunStats App::shownStats() const {
@@ -166,15 +233,15 @@ void App::handleInput() {
     renderer_.updateCamera();
 
     const bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
-    if (settings_.tool == MouseTool::Paint && !shift) {
+    if (settings_.tool == MouseTool::Paint && !shift && !roadMap_) {
         if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) { lastPaint_.reset(); return; }
         if (const auto cell = cellUnderMouse()) paintStroke(*cell);
         return;
     }
 
     if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return;
-    const std::optional<NodeId> cell = openCellUnderMouse();
-    if (!cell) return;                             // off the map, or a wall
+    const std::optional<NodeId> cell = nodeUnderMouse();
+    if (!cell) return;                             // off the grid, or a wall
     if (shift) {
         stops_.push_back(*cell);                   // shift-click: add a stop, whatever the tool
         clearResult();                             // the route no longer matches the stops
@@ -194,7 +261,12 @@ std::optional<std::pair<int, int>> App::cellUnderMouse() const {
     return std::pair<int, int>{x, y};
 }
 
-std::optional<NodeId> App::openCellUnderMouse() const {
+// Grid: the open cell under the mouse. Road map: the nearest road point to the mouse (E's nearestNode).
+std::optional<NodeId> App::nodeUnderMouse() const {
+    if (roadMap_) {
+        const Vector2 meters = renderer_.worldToRoad(renderer_.screenToWorld(GetMousePosition()));
+        return Places().nearestNode(*roadMap_, meters.x, meters.y);
+    }
     const auto cell = cellUnderMouse();
     if (!cell || map_.at(cell->first, cell->second) == Terrain::Wall) return std::nullopt;
     return graph_.id(cell->first, cell->second);
@@ -237,9 +309,12 @@ void App::paintStroke(std::pair<int, int> to) {
 
 void App::update() {
     // A new map, Reset, or a different algorithm restarts the search, paused at the start.
-    if (settings_.newMap) {
-        pf_.reset();                               // drop the old searches before their graph is replaced
-        clearResult();
+    if (settings_.source != source_) {             // grid / walking / driving
+        setSource(settings_.source);
+        return;
+    }
+    if (settings_.newMap && !roadMap_) {
+        resetSearch();                             // drop the old searches before their graph is replaced
         newGridMap();
         restartSearch();
         pausePlayback();
@@ -280,26 +355,29 @@ void App::draw() {
     BeginDrawing();
     ClearBackground(kMapBackground);
 
+    const Graph& g = activeGraph();
     renderer_.beginWorld();                        // map space, clipped to the map area
-    renderer_.drawMap(map_);
+    if (roadMap_) renderer_.drawGraph(roadMap_->graph);
+    else renderer_.drawMap(map_);
     if (settings_.mode == "Shortest path") {
-        if (pf_) renderer_.drawSearch(graph_, *pf_);
-        if (pf_ && searchDone_) renderer_.drawPath(graph_, pf_->path());
+        if (pf_) renderer_.drawSearch(g, *pf_);
+        if (pf_ && searchDone_) renderer_.drawPath(g, pf_->path());
     } else if (result_) {
-        renderer_.drawResult(graph_, *result_);
+        renderer_.drawResult(g, *result_);
     }
     // MST covers the whole map, so no markers. Tours return to the start, so no goal.
     const bool mst = settings_.mode == "MST", tour = isTour(settings_.mode);
-    if (!mst) renderer_.drawMarkers(graph_, start_, tour ? -1 : goal_);
+    if (!mst) renderer_.drawMarkers(g, start_, tour ? -1 : goal_);
     if (mst) {
         // no stops
     } else if (tour && result_ && !result_->stopOrder.empty()) {
         // After solving, number the stops in the order the tour visits them (the start is first)
-        renderer_.drawStops(graph_, std::vector<NodeId>(result_->stopOrder.begin() + 1, result_->stopOrder.end()));
+        renderer_.drawStops(g, std::vector<NodeId>(result_->stopOrder.begin() + 1, result_->stopOrder.end()));
     } else {
-        renderer_.drawStops(graph_, stops_);
+        renderer_.drawStops(g, stops_);
     }
     renderer_.endWorld();
+    if (roadMap_) renderer_.drawCredit();          // screen space, bottom-left of the map
 
     rlImGuiBegin();
     ui_.setStatus(searchStatus());
