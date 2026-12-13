@@ -5,8 +5,10 @@
 #include "core/FindPath.h"
 #include "geo/Places.h"
 #include "geo/RoadGraphBuilder.h"
+#include "io/MapIO.h"
 
 #include <cassert>
+#include <string>
 
 namespace pf {
 void contractsE() {
@@ -90,6 +92,21 @@ void contractsE() {
         assert(s.streets.size() == 2 && s.streets[0] == "A Street");
         RouteStats empty = p.describe(r, {}, TravelMode::Walk);
         assert(empty.meters == 0 && empty.seconds == 0 && empty.streets.empty());
+    }
+
+    // W3: saving then loading gives the same map; a missing file gives nothing
+    {
+        Map m(4, 3);
+        m.set(0, 0, Terrain::Wall);
+        m.set(1, 1, Terrain::Mud);
+        m.set(3, 2, Terrain::Water);
+        const std::string path = std::string(PF_TEST_TMP) + "/contracts_map.txt";
+        assert(MapIO::save(m, path));
+        std::optional<Map> back = MapIO::load(path);
+        assert(back && back->width() == 4 && back->height() == 3);
+        for (int y = 0; y < 3; ++y)
+            for (int x = 0; x < 4; ++x) assert(back->at(x, y) == m.at(x, y));
+        assert(!MapIO::load(std::string(PF_TEST_TMP) + "/no_such_map.txt"));
     }
 }
 }

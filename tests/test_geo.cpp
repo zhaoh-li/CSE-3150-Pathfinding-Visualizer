@@ -11,10 +11,13 @@
 #include "geo/OsmLoader.h"
 #include "geo/Places.h"
 #include "geo/RoadGraphBuilder.h"
+#include "io/MapIO.h"
+#include "gen/Generator.h"
 #include "core/Algorithm.h"
 #include "core/FindPath.h"
 #include <cmath>
 #include <iomanip>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -293,6 +296,58 @@ static void testRouteStats() {
     std::cout << "Route stats tests passed!" << std::endl;
 }
 
+static bool sameMap(const pf::Map& a, const pf::Map& b) {
+    if (a.width() != b.width() || a.height() != b.height()) return false;
+    for (int y = 0; y < a.height(); ++y)
+        for (int x = 0; x < a.width(); ++x)
+            if (a.at(x, y) != b.at(x, y)) return false;
+    return true;
+}
+
+// Saving then loading gives the same map; anything malformed gives nothing
+static void testMapIO() {
+    // A generated map with every terrain type, plus a hand-made one that isn't square
+    pf::CaveGenerator cave;
+    pf::Map generated = cave.generate(30, 20, 5);
+    generated.set(3, 3, pf::Terrain::Mud);
+    generated.set(4, 3, pf::Terrain::Water);
+    pf::Map small(3, 2);
+    small.set(0, 0, pf::Terrain::Wall);
+    small.set(1, 0, pf::Terrain::Mud);
+    small.set(2, 1, pf::Terrain::Water);
+    for (const pf::Map* m : {&generated, &small}) {
+        const std::string path = writeFile("saved_map.txt", "");
+        assert(pf::MapIO::save(*m, path));
+        std::optional<pf::Map> loaded = pf::MapIO::load(path);
+        assert(loaded && sameMap(*m, *loaded));
+    }
+    std::ifstream saved(std::string(PF_TEST_TMP) + "/geo_tmp/saved_map.txt");
+    std::stringstream text;
+    text << saved.rdbuf();
+    assert(text.str() == "3 2\n#m.\n..w\n");                  // the exact format in TODO_E.md
+
+    // Things that must give nothing
+    assert(!pf::MapIO::load(std::string(PF_TEST_TMP) + "/geo_tmp/no_such_map.txt"));
+    const std::vector<std::string> bad = {
+        "",                        // empty file
+        "3\n...\n",              // header with one number
+        "3 2 1\n...\n...\n",    // header with three numbers
+        "0 2\n\n\n",            // zero width
+        "3 2\n...\n",            // too few rows
+        "3 2\n...\n....\n",     // a row too long
+        "3 2\n...\n..\n",       // a row too short
+        "3 2\n...\n.x.\n",      // unknown character
+        "3 2\n...\n...\n#\n",  // an extra row
+    };
+    for (const std::string& t : bad) assert(!pf::MapIO::load(writeFile("bad_map.txt", t)));
+
+    // Fine: trailing empty lines, and Windows line endings
+    assert(pf::MapIO::load(writeFile("ok_map.txt", "3 2\n...\n...\n\n\n")));
+    std::optional<pf::Map> windows = pf::MapIO::load(writeFile("ok_map.txt", "2 1\r\n#w\r\n"));
+    assert(windows && windows->at(0, 0) == pf::Terrain::Wall && windows->at(1, 0) == pf::Terrain::Water);
+    std::cout << "MapIO tests passed!" << std::endl;
+}
+
 // One known route, to compare with a map app by hand:
 // North Eagleville Road, from Storrs Road to Hillside Road (both are road crossings)
 static void testKnownRoute() {
@@ -551,6 +606,7 @@ int main() {
     testTravelModes();
     testPlaces();
     testRouteStats();
+    testMapIO();
     testKnownRoute();
     return 0;
 }

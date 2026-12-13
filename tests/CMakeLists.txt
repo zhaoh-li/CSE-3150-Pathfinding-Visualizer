@@ -18,6 +18,7 @@ set_tests_properties(test_geo PROPERTIES
 )
 # E's tests write small scratch files (road data, saved maps) here, inside the build folder
 target_compile_definitions(test_geo PRIVATE PF_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_definitions(test_contracts PRIVATE PF_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}")
 # console_demo is a program to run by hand, not a test (A + D start it in week 1):
 add_executable(console_demo console_demo.cpp)
 target_link_libraries(console_demo PRIVATE pf_core pf_gen pf_problems)

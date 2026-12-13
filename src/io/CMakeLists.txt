@@ -2,6 +2,6 @@
 # e.g. SOURCES MapIO.cpp
 # While SOURCES is empty, this folder builds as a header-only library.
 pf_library(pf_io
-    SOURCES
+    SOURCES MapIO.cpp
     DEPS pf_core pf_gen
 )
