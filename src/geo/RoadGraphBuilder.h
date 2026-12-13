@@ -1,9 +1,11 @@
 #pragma once
 #include "GeoTypes.h"
 #include "core/Graph.h"
+#include <map>
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace pf {
@@ -15,6 +17,8 @@ struct RoadMap {                                       // W2
                                                        // W3  edge weight = seconds of travel in this mode
     std::vector<LatLon> coords;                        // W3  real position of each node, by node ID
     std::unordered_map<std::string, NodeId> places;    // W3  "Library" -> its nearest road node
+    std::map<std::pair<NodeId, NodeId>, std::string> streetOf;   // W3  street name per edge (from, to);
+                                                       //     unnamed roads get a label such as "Footpath"
     float heuristicScale = 1.0f;                       // W3  1 / top speed in m/s; C passes it to A*
 };
 
@@ -35,6 +39,7 @@ public:
     std::optional<NodeId> nodeOf(long long osmId) const;   // W2  for tests and checking routes
     static Cost haversine(LatLon a, LatLon b);         // W2  meters along the Earth's surface
     static float speedFor(const std::string& roadType, TravelMode mode);   // W3  m/s, 0 = not included
+    static std::string labelFor(const std::string& roadType);             // W3  for roads with no name
 private:
     struct Road {
         std::vector<long long> ids;                    // point IDs in travel order

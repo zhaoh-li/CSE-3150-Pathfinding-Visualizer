@@ -241,6 +241,58 @@ static void testPlaces() {
     std::cout << "Place tests passed!" << std::endl;
 }
 
+// Street names and route stats, on a map worked out by hand and on the campus
+static void testRouteStats() {
+    // 1 -> 2 -> 3 on "Main Street" (two edges, one name), then 3 -> 4 on an unnamed footpath.
+    // Each edge is 0.001 degrees of latitude: 111.19 m, and 80.06 s at 5 km/h.
+    pf::RoadGraphBuilder b;
+    b.addRoad({at(1, 41.800, -72.250), at(2, 41.801, -72.250), at(3, 41.802, -72.250)}, false, "residential", "Main Street");
+    b.addRoad({at(3, 41.802, -72.250), at(4, 41.803, -72.250)}, false, "footway", "");
+    pf::RoadMap m = b.build();
+    const pf::NodeId n1 = *b.nodeOf(1), n2 = *b.nodeOf(2), n3 = *b.nodeOf(3), n4 = *b.nodeOf(4);
+    assert(m.streetOf.at({n1, n2}) == "Main Street" && m.streetOf.at({n2, n1}) == "Main Street");
+    assert(m.streetOf.at({n3, n4}) == "Footpath");
+
+    pf::Places places;
+    const pf::RouteStats r = places.describe(m, {n1, n2, n3, n4}, pf::TravelMode::Walk);
+    assert(std::fabs(r.meters - 3 * 111.19) < 0.2);
+    assert(std::fabs(r.seconds - 3 * 111.19 / (5 / 3.6)) < 0.2);
+    assert((r.streets == std::vector<std::string>{"Main Street", "Footpath"}));   // the repeat is merged
+    const pf::RouteStats none = places.describe(m, {}, pf::TravelMode::Walk);
+    assert(none.meters == 0 && none.seconds == 0 && none.streets.empty());
+    assert(places.describe(m, {n2}, pf::TravelMode::Walk).meters == 0);
+
+    // On the campus: every edge has a street, and every streetOf entry is a real edge
+    for (pf::TravelMode mode : {pf::TravelMode::Walk, pf::TravelMode::Drive}) {
+        std::optional<pf::RoadMap> c = pf::OsmLoader::load("data/uconn_storrs_roads.json", mode);
+        std::size_t edges = 0;
+        for (pf::NodeId id = 0; id < c->graph.nodeCount(); ++id)
+            for (const pf::Edge& e : c->graph.neighbors(id)) {
+                ++edges;
+                assert(c->streetOf.count({id, e.to}));
+            }
+        assert(c->streetOf.size() == edges);
+        for (const auto& [edge, name] : c->streetOf)
+            assert(edge.first < c->graph.nodeCount() && edge.second < c->graph.nodeCount() && !name.empty());
+
+        // Library -> South Campus dorm, for checking by hand against a map app
+        pf::AStar astar;
+        astar.setHeuristicScale(c->heuristicScale);
+        const pf::Path route = pf::findPath(astar, c->graph, c->places.at("Library"), c->places.at("Dorm (South Campus)"));
+        pf::Dijkstra dijkstra;
+        pf::findPath(dijkstra, c->graph, c->places.at("Library"), c->places.at("Dorm (South Campus)"));
+        assert(!route.empty() && std::fabs(astar.stats().pathCost - dijkstra.stats().pathCost) < 0.01f);
+        const pf::RouteStats s = places.describe(*c, route, mode);
+        assert(std::fabs(s.seconds - astar.stats().pathCost) < 0.5);
+        std::cout << std::fixed << std::setprecision(0) << "Library -> Dorm (South Campus), "
+                  << (mode == pf::TravelMode::Walk ? "walking" : "driving") << ": " << s.meters << " m, "
+                  << std::setprecision(1) << s.seconds / 60 << " min\n   via ";
+        for (std::size_t i = 0; i < s.streets.size(); ++i) std::cout << (i ? ", " : "") << s.streets[i];
+        std::cout << std::endl;
+    }
+    std::cout << "Route stats tests passed!" << std::endl;
+}
+
 // One known route, to compare with a map app by hand:
 // North Eagleville Road, from Storrs Road to Hillside Road (both are road crossings)
 static void testKnownRoute() {
@@ -263,7 +315,7 @@ static void testKnownRoute() {
     const pf::Path route = pf::findPath(dijkstra, m.graph, *b.nodeOf(fromOsm), *b.nodeOf(toOsm));
     assert(!route.empty());
     const pf::Cost seconds = dijkstra.stats().pathCost;
-    const pf::Cost meters = seconds * (5 / 3.6f);             // walking: every road is 5 km/h
+    const pf::Cost meters = static_cast<pf::Cost>(pf::Places().describe(m, route, pf::TravelMode::Walk).meters);
     const pf::Cost straight = pf::RoadGraphBuilder::haversine(position.at(fromOsm), position.at(toOsm));
     assert(meters >= straight && meters <= 2 * straight);     // a real route: longer, but not wildly
 
@@ -498,6 +550,7 @@ int main() {
     testCampusGraph();
     testTravelModes();
     testPlaces();
+    testRouteStats();
     testKnownRoute();
     return 0;
 }

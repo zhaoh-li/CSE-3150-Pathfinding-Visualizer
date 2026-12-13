@@ -34,11 +34,19 @@ float RoadGraphBuilder::speedFor(const std::string& type, TravelMode mode) {
     return kTopDriveSpeed;                              // primary
 }
 
+// Most campus paths have no name (only 107 of 1,640 roads do), so route stats show their type instead
+std::string RoadGraphBuilder::labelFor(const std::string& type) {
+    if (type == "footway" || type == "path" || type == "pedestrian") return "Footpath";
+    if (type == "steps") return "Steps";
+    if (type == "service") return "Service road";
+    return "Unnamed road";
+}
+
 void RoadGraphBuilder::addRoad(const std::vector<OsmPoint>& points, bool oneWay, const std::string& type,
                                const std::string& name) {
     const float speed = speedFor(type, mode_);
     if (speed <= 0) return;                             // not a road in this mode
-    Road road{{}, oneWay && mode_ == TravelMode::Drive, speed, type, name};   // walkers ignore one-way
+    Road road{{}, oneWay && mode_ == TravelMode::Drive, speed, type, name.empty() ? labelFor(type) : name};
     road.ids.reserve(points.size());
     for (const OsmPoint& p : points) {
         points_[p.osmId] = p.pos;
@@ -70,7 +78,7 @@ RoadMap RoadGraphBuilder::build() {
 
     // 2. Link neighboring points on each road; a point shared by two roads joins them.
     //    `adjacent` ignores direction (for finding pieces); `forward` and `backward` respect it.
-    struct Link { int a, b; Cost seconds; bool oneWay; };
+    struct Link { int a, b; Cost seconds; bool oneWay; const std::string* street; };
     std::vector<Link> links;
     std::vector<std::vector<int>> adjacent(n), forward(n), backward(n);
     for (const Road& road : roads_)
@@ -78,7 +86,7 @@ RoadMap RoadGraphBuilder::build() {
             const int a = temp[road.ids[i - 1]], b = temp[road.ids[i]];
             if (a == b) continue;                       // the same point listed twice in a row
             const Cost meters = std::max(haversine(points_[road.ids[i - 1]], points_[road.ids[i]]), kMinEdgeMeters);
-            links.push_back({a, b, meters / road.speed, road.oneWay});
+            links.push_back({a, b, meters / road.speed, road.oneWay, &road.name});
             adjacent[a].push_back(b);
             adjacent[b].push_back(a);
             forward[a].push_back(b);
@@ -184,10 +192,24 @@ RoadMap RoadGraphBuilder::build() {
         map.coords.push_back(p);                        // same order as the IDs
         nodeOf_[osmOf[t]] = newId[t];
     }
+    // Two roads can join the same pair of points. The graph keeps the cheaper edge, so the street
+    // name comes from the cheaper road too.
+    std::map<std::pair<NodeId, NodeId>, Cost> named;
+    auto nameEdge = [&](NodeId from, NodeId to, Cost seconds, const std::string& street) {
+        auto it = named.find({from, to});
+        if (it != named.end() && it->second <= seconds) return;
+        named[{from, to}] = seconds;
+        map.streetOf[{from, to}] = street;
+    };
     for (const Link& l : links) {
         if (!kept[l.a] || !kept[l.b]) continue;
-        if (l.oneWay) map.graph.addEdge(newId[l.a], newId[l.b], l.seconds);
-        else map.graph.addTwoWayEdge(newId[l.a], newId[l.b], l.seconds);
+        const NodeId a = newId[l.a], b = newId[l.b];
+        map.graph.addEdge(a, b, l.seconds);
+        nameEdge(a, b, l.seconds, *l.street);
+        if (!l.oneWay) {
+            map.graph.addEdge(b, a, l.seconds);
+            nameEdge(b, a, l.seconds, *l.street);
+        }
     }
     return map;
 }

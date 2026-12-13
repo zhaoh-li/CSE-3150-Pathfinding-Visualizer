@@ -30,4 +30,18 @@ void Places::add(RoadMap& m, const std::string& name, LatLon where) const {
     m.places[name] = best;
 }
 
+RouteStats Places::describe(const RoadMap& m, const Path& p, TravelMode /*mode*/) const {
+    RouteStats stats;
+    for (std::size_t i = 1; i < p.size(); ++i) {
+        const NodeId a = p[i - 1], b = p[i];
+        stats.meters += RoadGraphBuilder::haversine(m.coords[a], m.coords[b]);
+        for (const Edge& e : m.graph.neighbors(a))
+            if (e.to == b) { stats.seconds += e.weight; break; }
+        const auto street = m.streetOf.find({a, b});
+        if (street != m.streetOf.end() && (stats.streets.empty() || stats.streets.back() != street->second))
+            stats.streets.push_back(street->second);
+    }
+    return stats;
+}
+
 }

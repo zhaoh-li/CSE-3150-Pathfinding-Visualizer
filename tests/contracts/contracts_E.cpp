@@ -75,5 +75,21 @@ void contractsE() {
         p.add(r, "Somewhere", {41.8009, -72.2501});
         assert(r.places.at("Somewhere") == *rb.nodeOf(2));
     }
+
+    // W3: describe gives meters, seconds and streets in order; an empty path gives zeros
+    {
+        RoadGraphBuilder rb;
+        rb.addRoad({{1, {41.800, -72.250}}, {2, {41.801, -72.250}}}, false, "residential", "A Street");
+        rb.addRoad({{2, {41.801, -72.250}}, {3, {41.802, -72.250}}}, false, "service", "");
+        RoadMap r = rb.build();
+        for (const auto& entry : r.streetOf)
+            assert(entry.first.first < r.graph.nodeCount() && entry.first.second < r.graph.nodeCount());
+        Places p;
+        RouteStats s = p.describe(r, {*rb.nodeOf(1), *rb.nodeOf(2), *rb.nodeOf(3)}, TravelMode::Walk);
+        assert(s.meters > 222 && s.meters < 223 && s.seconds > 0);
+        assert(s.streets.size() == 2 && s.streets[0] == "A Street");
+        RouteStats empty = p.describe(r, {}, TravelMode::Walk);
+        assert(empty.meters == 0 && empty.seconds == 0 && empty.streets.empty());
+    }
 }
 }
