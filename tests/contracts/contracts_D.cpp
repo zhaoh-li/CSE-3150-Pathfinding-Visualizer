@@ -2,6 +2,7 @@
 #include "gen/Generator.h"
 #include "editor/TerrainBrush.h"
 #include "editor/Benchmark.h"
+#include "editor/RoadEditor.h"
 #include <cassert>
 #include <queue>
 #include <vector>
@@ -92,6 +93,26 @@ void contractsD() {
             assert(r.successes == 0 && r.avgCost == 0 && r.avgExpanded > 0);
         MazeGenerator mz;
         for (const BenchmarkRow& r : Benchmark().run(mz, 2, 9)) assert(r.successes == 2 && r.avgCost > 0);
+    }
+
+    // W3: setRoadBlocked blocks both directions of a two-way road and one of a one-way road,
+    // and repeating it does nothing; roadAt measures to the segment and finds blocked roads
+    {
+        Graph rg;
+        rg.addNode(0, 0);
+        rg.addNode(100, 0);
+        rg.addNode(100, 100);
+        rg.addTwoWayEdge(0, 1, 1);
+        rg.addEdge(1, 2, 1);
+        RoadEditor re;
+        re.setRoadBlocked(rg, 0, 1, true);
+        re.setRoadBlocked(rg, 0, 1, true);
+        assert(rg.isEdgeBlocked(0, 1) && rg.isEdgeBlocked(1, 0) && rg.blockedEdges().size() == 2);
+        re.setRoadBlocked(rg, 1, 2, true);
+        assert(rg.isEdgeBlocked(1, 2) && rg.blockedEdges().size() == 3);
+        auto r = re.roadAt(rg, 50, 2, 5);                       // middle of a blocked road
+        assert(r && ((r->first == 0 && r->second == 1) || (r->first == 1 && r->second == 0)));
+        assert(!re.roadAt(rg, 50, 50, 5));
     }
 }
 }
