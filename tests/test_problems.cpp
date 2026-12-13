@@ -1,5 +1,6 @@
 #include "problems/Problem.h"
 #include "problems/Tour.h"
+#include "problems/SpanningTree.h"
 #include "core/FindPath.h"
 #include "core/Algorithm.h"
 #include "core/Graph.h"
@@ -239,6 +240,31 @@ static void testTourComparison() {
     assert(compared >= 40);
 }
 
+// UnionFind: separate at first, unite once, joins carry over, and a long chain stays one set
+static void testUnionFind() {
+    UnionFind uf(6);
+    for (NodeId i = 0; i < 6; ++i) assert(uf.find(i) == i);
+    assert(uf.unite(0, 1));
+    assert(!uf.unite(1, 0));                              // already joined
+    assert(uf.unite(2, 3) && uf.unite(1, 2));
+    assert(uf.find(0) == uf.find(3));                     // 0-1 and 2-3 joined through 1-2
+    assert(uf.find(4) != uf.find(0) && uf.find(4) != uf.find(5));
+    assert(!uf.unite(3, 0));
+    assert(uf.unite(4, 5));                               // one of 4, 5 is now under the other
+    // {0, 1, 2, 3} (taller) and {4, 5}: join through 5, which isn't its set's root. The whole
+    // set {4, 5} must move, not just node 5.
+    assert(uf.unite(0, 5) && !uf.unite(4, 3));
+    for (NodeId i = 0; i < 6; ++i) assert(uf.find(i) == uf.find(0));    // must move whole sets
+
+    const int n = 10000;                                  // a long chain, joined one link at a time
+    UnionFind chain(n);
+    for (NodeId i = 1; i < n; ++i) assert(chain.unite(i - 1, i));
+    const NodeId root = chain.find(0);
+    for (NodeId i = 0; i < n; ++i) assert(chain.find(i) == root);
+    assert(!chain.unite(0, n - 1));
+    UnionFind none(0);                                    // an empty one is fine
+}
+
 int main() {
     Graph g;
 
@@ -307,6 +333,7 @@ int main() {
     testProblemFactory();
     testNearestNeighbor();
     testTourComparison();
+    testUnionFind();
 
     std::cout << "test_problems: all passed\n";
 

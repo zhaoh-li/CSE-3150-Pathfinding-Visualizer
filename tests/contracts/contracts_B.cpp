@@ -4,6 +4,7 @@
 #include "core/Algorithm.h"
 #include "problems/Problem.h"
 #include "problems/Tour.h"
+#include "problems/SpanningTree.h"
 
 #include <algorithm>
 #include <cassert>
@@ -54,6 +55,14 @@ void contractsB() {
         ProblemResult a = nn.solve(g), b = exact.solve(g);
         assert(!a.legs.empty() && a.legs.back().back() == 0 && a.totalCost == 6);
         assert(a.totalCost >= b.totalCost);
+    }
+
+    // W3: UnionFind: unite joins two sets once (false the second time), and joins carry over
+    {
+        UnionFind uf(4);
+        assert(uf.unite(0, 1) && uf.unite(1, 2) && !uf.unite(2, 0));
+        assert(uf.find(0) == uf.find(2) && uf.find(3) != uf.find(0));
+        assert(uf.unite(3, 2) && uf.find(3) == uf.find(0));  // 2 isn't a root: whole sets join
     }
 }
 }
