@@ -6,6 +6,7 @@
 #include "gen/Generator.h"
 #include <cassert>
 #include <chrono>
+#include <cmath>
 #include <iostream>
 #include <memory>
 #include <queue>
@@ -418,6 +419,48 @@ static void testMinHeap() {
     assert(heap.empty());
 }
 
+// Travel-time weights, like E's road maps: positions in meters, each edge costs
+// length / speed seconds. With scale 1 / top speed, A* matches Dijkstra's cost.
+// Without it, the meters heuristic overestimates seconds and A* can return a worse route.
+static void testHeuristicScale() {
+    const float top = 10.0f;                                     // m/s, the fastest road
+    Graph g;
+    g.addNode(0, 0);       // 0 start
+    g.addNode(100, 0);     // 1 straight toward the goal, but a slow road (2 m/s)
+    g.addNode(200, 0);     // 2 goal
+    g.addNode(100, 100);   // 3 a detour on fast roads (10 m/s)
+    auto edge = [&](NodeId a, NodeId b, float speed) {
+        const Node& p = g.node(a);
+        const Node& q = g.node(b);
+        g.addTwoWayEdge(a, b, std::hypot(p.x - q.x, p.y - q.y) / speed);
+    };
+    edge(0, 1, 2.0f);
+    edge(1, 2, 2.0f);
+    edge(0, 3, top);
+    edge(3, 2, top);
+
+    Dijkstra d;
+    findPath(d, g, 0, 2);
+    assert((d.path() == Path{0, 3, 2}));                         // ~28 s on fast roads beats 100 s
+
+    AStar scaled;
+    scaled.setHeuristicScale(1.0f / top);
+    findPath(scaled, g, 0, 2);
+    assert(std::abs(scaled.stats().pathCost - d.stats().pathCost) < 1e-3f);
+
+    AStar unscaled;                                              // the heuristic is ~10x too big here
+    findPath(unscaled, g, 0, 2);
+    assert(unscaled.stats().pathCost > d.stats().pathCost);      // shows why the scale matters
+
+    for (const char* name : {"BFS", "DFS", "Dijkstra"}) {        // the others ignore it
+        std::unique_ptr<Pathfinder> a = PathfinderFactory::create(name), b = PathfinderFactory::create(name);
+        b->setHeuristicScale(0.01f);
+        findPath(*a, g, 0, 2);
+        findPath(*b, g, 0, 2);
+        assert(a->path() == b->path() && a->stats().nodesExpanded == b->stats().nodesExpanded);
+    }
+}
+
 int main() {
     testStraightLine();
     testUnreachable();
@@ -438,5 +481,6 @@ int main() {
     testFactoryTemplate();
     testBlocking();
     testMinHeap();
+    testHeuristicScale();
     std::cout << "test_core: all passed\n";
 }

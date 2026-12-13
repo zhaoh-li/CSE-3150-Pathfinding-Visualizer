@@ -8,6 +8,7 @@
 #include "core/MinHeap.h"
 
 #include <cassert>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <utility>
@@ -127,6 +128,36 @@ void contractsA() {
         assert(h.top() == 2);
         h.pop();
         assert(h.top() == 5);
+    }
+
+    // W3: setHeuristicScale only changes A* and Greedy; with 1 / top speed on time weights,
+    // A* still matches Dijkstra's cost
+    {
+        // Positions in meters, weights in seconds. Straight to the goal is a slow road (2 m/s);
+        // the detour through node 3 is fast (10 m/s, the top speed). Without the scale, the
+        // heuristic overestimates and A* takes the slow road.
+        Graph g;
+        g.addNode(0, 0);
+        g.addNode(100, 0);
+        g.addNode(200, 0);
+        g.addNode(100, 100);
+        const Cost diagonal = std::hypot(100.0f, 100.0f);
+        g.addTwoWayEdge(0, 1, 100.0f / 2.0f);
+        g.addTwoWayEdge(1, 2, 100.0f / 2.0f);
+        g.addTwoWayEdge(0, 3, diagonal / 10.0f);
+        g.addTwoWayEdge(3, 2, diagonal / 10.0f);
+        std::unique_ptr<Pathfinder> dijkstra = PathfinderFactory::create("Dijkstra");
+        std::unique_ptr<Pathfinder> astar = PathfinderFactory::create("A*");
+        astar->setHeuristicScale(1.0f / 10.0f);
+        findPath(*dijkstra, g, 0, 2);
+        findPath(*astar, g, 0, 2);
+        assert((dijkstra->path() == Path{0, 3, 2}));
+        assert(std::abs(astar->stats().pathCost - dijkstra->stats().pathCost) < 1e-3f);
+        for (const std::string& name : PathfinderFactory::names()) {
+            std::unique_ptr<Pathfinder> pf = PathfinderFactory::create(name);
+            pf->setHeuristicScale(0.5f);                     // every algorithm accepts it
+            assert(!findPath(*pf, g, 0, 2).empty());
+        }
     }
 }
 }

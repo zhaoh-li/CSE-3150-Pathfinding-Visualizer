@@ -225,12 +225,17 @@ std::string AStar::name() const { return "A*"; }
 
 void AStar::setWeight(float w) { weight_ = std::max(0.0f, w); }
 
+// Positions are in meters, but on E's road maps edge weights are seconds. Distance divided by
+// the top speed is the fastest the rest of the trip could possibly take, so it never
+// overestimates, and A* still finds the cheapest route.
+void AStar::setHeuristicScale(float s) { scale_ = std::max(0.0f, s); }
+
 Cost AStar::priority(NodeId id) const { return dist_[id] + weight_ * heuristic(id); }
 
 Cost AStar::heuristic(NodeId id) const {
     const Node& a = graph_->node(id);
     const Node& b = graph_->node(goal_);
-    return std::hypot(a.x - b.x, a.y - b.y);
+    return scale_ * std::hypot(a.x - b.x, a.y - b.y);
 }
 
 // ---- Greedy ----

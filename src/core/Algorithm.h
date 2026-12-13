@@ -21,6 +21,7 @@ public:
     virtual void start(const Graph& g, NodeId start, NodeId goal) = 0;  // resets everything
     virtual bool step() = 0;                                           // one node; false once finished
     virtual void setWeight(float) {}                                   // W2  only A* uses it
+    virtual void setHeuristicScale(float) {}                           // W3  only A* (and Greedy) use it
     NodeState state(NodeId id) const;
     Path path() const;
     const RunStats& stats() const;
@@ -72,10 +73,12 @@ class AStar : public Dijkstra {                                        // W2
 public:
     std::string name() const override;
     void setWeight(float w) override;            // 0 = Dijkstra, 1 = A*, large = greedy-like
+    void setHeuristicScale(float s) override;    // W3  road maps in seconds: 1 / top speed in m/s
 protected:
     Cost priority(NodeId id) const override;     // dist_[id] + weight_ * heuristic(id)
-    Cost heuristic(NodeId id) const;             // straight-line distance to the goal
+    Cost heuristic(NodeId id) const;             // straight-line distance to the goal, times scale_
     float weight_ = 1.0f;
+    float scale_ = 1.0f;                         // W3
 };
 
 class GreedyBestFirst : public AStar {                                 // W2
