@@ -18,6 +18,7 @@ public:
     struct Settings {
         std::string algorithm = "Dijkstra";                        // W1  falls back to names()[0] if missing
         float speed  = 30.0f;                                      // W1  steps per second
+        float weight = 1.0f;                                       // W2  A*'s weight, kept when the algorithm changes
         bool  newMap = false, reset = false, playing = false, stepOnce = false;   // W1
         MouseTool tool = MouseTool::Start;                         // W2
         bool  clearStops = false;                                  // W2  one-frame button

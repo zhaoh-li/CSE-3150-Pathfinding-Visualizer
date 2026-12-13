@@ -20,10 +20,12 @@ constexpr int kMapCols = 60;
 constexpr int kMapRows = 45;
 
 // The single place a pathfinder is created. If the name doesn't exist, fall back to the
-// first algorithm in the factory instead of crashing. (Week 2: setWeight() goes here too.)
-std::unique_ptr<Pathfinder> makePathfinder(const std::string& name) {
+// first algorithm in the factory instead of crashing. Every new pathfinder gets the weight
+// right away (only A* uses it), so it can never be forgotten.
+std::unique_ptr<Pathfinder> makePathfinder(const std::string& name, float weight) {
     std::unique_ptr<Pathfinder> pf = PathfinderFactory::create(name);
     if (!pf) pf = PathfinderFactory::create(PathfinderFactory::names().front());
+    pf->setWeight(weight);
     return pf;
 }
 }  // namespace
@@ -106,7 +108,8 @@ NodeId App::connectedCellNear(int x, int y) const {
 }
 
 void App::restartSearch() {
-    pf_ = makePathfinder(settings_.algorithm);
+    pf_ = makePathfinder(settings_.algorithm, settings_.weight);
+    appliedWeight_ = settings_.weight;
     pf_->start(graph_, start_, goal_);
     searchDone_ = false;
     stepBudget_ = 0.0f;
@@ -216,7 +219,7 @@ void App::update() {
         return;
     }
     if (settings_.clearStops) stops_.clear();
-    if (settings_.reset || settings_.algorithm != pf_->name()) {
+    if (settings_.reset || settings_.algorithm != pf_->name() || settings_.weight != appliedWeight_) {
         restartSearch();
         pausePlayback();
         return;

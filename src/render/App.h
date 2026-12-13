@@ -47,6 +47,7 @@ private:
     std::unique_ptr<Pathfinder> pf_;               // W1
     bool searchDone_ = false;                      // W1  step() returned false
     float stepBudget_ = 0.0f;                      // W1  steps owed at the chosen speed (time accumulator)
+    float appliedWeight_ = 1.0f;                   // W2  the weight the current search was started with
     unsigned seed_ = 2;                            // W1  each new map uses the next seed
 };
 

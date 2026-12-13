@@ -40,6 +40,12 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
         }
         ImGui::EndCombo();
     }
+    // Only A* uses the weight; the slider stays visible (and keeps its value) but is greyed out otherwise
+    ImGui::BeginDisabled(settings_.algorithm != "A*");
+    ImGui::SliderFloat("A* weight", &settings_.weight, 0.0f, 5.0f, "%.2f");
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("0 = Dijkstra, 1 = A* (cheapest route), above 1 = faster, maybe costlier");
 
     ImGui::SeparatorText("Playback");
     if (ImGui::Button(settings_.playing ? "Pause" : "Play", ImVec2(80, 0)))
@@ -92,6 +98,7 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
     }
     const bool found = (status_ == SearchStatus::Found);    // cost and length only mean something then
     ImGui::Text("Nodes expanded: %d", stats.nodesExpanded);
+    ImGui::Text("Search time:    %.0f us", stats.micros);           // us = microseconds
     if (found) {
         ImGui::Text("Path cost:      %.0f", static_cast<double>(stats.pathCost));
         ImGui::Text("Path length:    %d steps", stats.pathLength);
