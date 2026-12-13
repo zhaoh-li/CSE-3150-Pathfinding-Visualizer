@@ -31,6 +31,7 @@ void App::run() {
     SetTargetFPS(60);
     rlImGuiSetup(true);                            // true = ImGui's dark theme
 
+    ui_.setBrushSection([this] { editor_.drawBrushControls(brush_); });
     generator_ = std::make_unique<RandomWallGenerator>();
     newGridMap();
     restartSearch();
@@ -86,13 +87,20 @@ SearchStatus App::searchStatus() const {
 void App::handleInput() {
     // The camera only reacts when the mouse is over the map, not over the panel
     const bool overPanel = ImGui::GetIO().WantCaptureMouse || GetMouseX() >= kMapW;
-    if (overPanel) return;
+    if (overPanel) { lastPaint_.reset(); return; }   // a drag that leaves the map ends there
     renderer_.updateCamera();
+
+    const bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+    if (settings_.tool == MouseTool::Paint && !shift) {
+        if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) { lastPaint_.reset(); return; }
+        if (const auto cell = cellUnderMouse()) paintStroke(*cell);
+        return;
+    }
 
     if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return;
     const std::optional<NodeId> cell = openCellUnderMouse();
     if (!cell) return;                             // off the map, or a wall
-    if (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT)) {
+    if (shift) {
         stops_.push_back(*cell);                   // shift-click: add a stop, whatever the tool
         return;
     }
@@ -102,13 +110,52 @@ void App::handleInput() {
     pausePlayback();
 }
 
-std::optional<NodeId> App::openCellUnderMouse() const {
+std::optional<std::pair<int, int>> App::cellUnderMouse() const {
     const Vector2 world = renderer_.screenToWorld(GetMousePosition());
     const int x = static_cast<int>(std::floor(world.x / renderer_.cellSize()));
     const int y = static_cast<int>(std::floor(world.y / renderer_.cellSize()));
     if (x < 0 || x >= map_.width() || y < 0 || y >= map_.height()) return std::nullopt;
-    if (map_.at(x, y) == Terrain::Wall) return std::nullopt;
-    return graph_.id(x, y);
+    return std::pair<int, int>{x, y};
+}
+
+std::optional<NodeId> App::openCellUnderMouse() const {
+    const auto cell = cellUnderMouse();
+    if (!cell || map_.at(cell->first, cell->second) == Terrain::Wall) return std::nullopt;
+    return graph_.id(cell->first, cell->second);
+}
+
+void App::paintStroke(std::pair<int, int> to) {
+    const std::pair<int, int> from = lastPaint_.value_or(to);
+    if (lastPaint_ && from == to) return;          // still on the same cell: nothing new to paint
+    lastPaint_ = to;
+
+    pf_.reset();                                   // drop the search BEFORE its graph changes
+
+    // The start and goal stay open: remember them, and undo a wall painted over them
+    auto [sx, sy] = graph_.cell(start_);
+    auto [gx, gy] = graph_.cell(goal_);
+    const Terrain startWas = map_.at(sx, sy), goalWas = map_.at(gx, gy);
+
+    // Paint every cell on the line from the last drag position, so fast drags leave no gaps
+    // (Bresenham's line: steps one cell at a time toward `to`)
+    int x = from.first, y = from.second;
+    const int dx = std::abs(to.first - x), dy = -std::abs(to.second - y);
+    const int stepX = x < to.first ? 1 : -1, stepY = y < to.second ? 1 : -1;
+    int error = dx + dy;
+    while (true) {
+        brush_.paint(map_, x, y);
+        if (x == to.first && y == to.second) break;
+        const int twice = 2 * error;
+        if (twice >= dy) { error += dy; x += stepX; }
+        if (twice <= dx) { error += dx; y += stepY; }
+    }
+
+    if (map_.at(sx, sy) == Terrain::Wall) map_.set(sx, sy, startWas);
+    if (map_.at(gx, gy) == Terrain::Wall) map_.set(gx, gy, goalWas);
+
+    graph_ = map_.toGraph();
+    restartSearch();
+    pausePlayback();
 }
 
 void App::update() {

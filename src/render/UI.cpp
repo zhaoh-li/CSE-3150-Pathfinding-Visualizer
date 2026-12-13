@@ -59,8 +59,15 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
     ImGui::RadioButton("Start", &tool, static_cast<int>(MouseTool::Start));
     ImGui::SameLine();
     ImGui::RadioButton("Goal", &tool, static_cast<int>(MouseTool::Goal));
+    ImGui::SameLine();
+    ImGui::RadioButton("Paint", &tool, static_cast<int>(MouseTool::Paint));
     settings_.tool = static_cast<MouseTool>(tool);
-    ImGui::TextDisabled("Left-click: place it. Shift-click: add a stop.");
+    if (settings_.tool == MouseTool::Paint) {
+        ImGui::TextDisabled("Drag to paint. Shift-click: add a stop.");
+        if (brushSection_) brushSection_();          // D's terrain and radius controls
+    } else {
+        ImGui::TextDisabled("Left-click: place it. Shift-click: add a stop.");
+    }
     if (ImGui::Button("Clear stops", ImVec2(-1, 0))) settings_.clearStops = true;
 
     ImGui::SeparatorText("Stats");

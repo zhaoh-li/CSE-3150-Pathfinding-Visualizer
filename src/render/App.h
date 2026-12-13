@@ -1,12 +1,15 @@
 #pragma once
 #include "Renderer.h"
+#include "EditorPanel.h"
 #include "UI.h"
+#include "editor/TerrainBrush.h"
 #include "core/Algorithm.h"
 #include "core/Graph.h"
 #include "gen/Generator.h"
 #include "gen/Map.h"
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace pf {
@@ -24,8 +27,9 @@ private:
     void finishSearch();                           // W1  the search ended: mark it done and pause
     void pausePlayback();                          // W1  stop playing (the search itself stays as it is)
     SearchStatus searchStatus() const;             // W1  for the panel's status line
-    std::optional<NodeId> openCellUnderMouse() const;   // W2  the clicked cell's node, if it's on the map
-                                                        //     and not a wall
+    std::optional<std::pair<int, int>> cellUnderMouse() const;   // W2  the cell under the mouse, if on the map
+    std::optional<NodeId> openCellUnderMouse() const;   // W2  the same, only if it's not a wall
+    void paintStroke(std::pair<int, int> to);      // W2  paints from the last drag position to `to`
 
     Map map_;                                      // W1
     GridGraph graph_{0, 0};                        // W1
@@ -35,6 +39,9 @@ private:
     UI::Settings settings_;                        // W1  the panel's choices from the last frame
     NodeId start_ = -1, goal_ = -1;                // W1  fixed corners in W1, clicks from W2
     std::vector<NodeId> stops_;                    // W2  shift-clicked stops, in click order
+    TerrainBrush brush_;                           // W2  D's brush
+    EditorPanel editor_;                           // W2  D's brush controls, shown in the panel
+    std::optional<std::pair<int, int>> lastPaint_; // W2  where the current drag painted last
     std::unique_ptr<Pathfinder> pf_;               // W1
     bool searchDone_ = false;                      // W1  step() returned false
     float stepBudget_ = 0.0f;                      // W1  steps owed at the chosen speed (time accumulator)
