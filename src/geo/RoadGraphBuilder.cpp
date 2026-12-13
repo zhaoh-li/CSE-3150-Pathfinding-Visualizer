@@ -13,16 +13,38 @@ constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
 // Two different OpenStreetMap points can sit at the same spot. A 0 m edge would be ignored by
 // Graph::addEdge and split the map there, so very short edges get this minimum instead.
 constexpr Cost kMinEdgeMeters = 0.01f;
+constexpr float kKmh = 1.0f / 3.6f;                    // km/h -> m/s
+constexpr float kWalkSpeed = 5 * kKmh;                 // every walkable road, about 1.39 m/s
+constexpr float kTopDriveSpeed = 50 * kKmh;            // primary roads, about 13.9 m/s
 }  // namespace
 
-void RoadGraphBuilder::addRoad(const std::vector<OsmPoint>& points) {
-    std::vector<long long> ids;
-    ids.reserve(points.size());
+RoadGraphBuilder::RoadGraphBuilder(TravelMode mode) : mode_(mode) {}
+
+// The speed table in TODO_E.md. These are project assumptions, not legal limits.
+float RoadGraphBuilder::speedFor(const std::string& type, TravelMode mode) {
+    const bool foot = type == "footway" || type == "path" || type == "pedestrian" || type == "steps";
+    const bool street = type == "residential" || type == "living_street" || type == "unclassified";
+    const bool fast = type == "tertiary" || type == "secondary";
+    if (!foot && !street && !fast && type != "service" && type != "primary") return 0;   // not in the table
+    if (mode == TravelMode::Walk) return kWalkSpeed;
+    if (foot) return 0;                                 // footpaths are walk-only
+    if (street) return 25 * kKmh;
+    if (type == "service") return 15 * kKmh;
+    if (fast) return 40 * kKmh;
+    return kTopDriveSpeed;                              // primary
+}
+
+void RoadGraphBuilder::addRoad(const std::vector<OsmPoint>& points, bool oneWay, const std::string& type,
+                               const std::string& name) {
+    const float speed = speedFor(type, mode_);
+    if (speed <= 0) return;                             // not a road in this mode
+    Road road{{}, oneWay && mode_ == TravelMode::Drive, speed, type, name};   // walkers ignore one-way
+    road.ids.reserve(points.size());
     for (const OsmPoint& p : points) {
         points_[p.osmId] = p.pos;
-        ids.push_back(p.osmId);
+        road.ids.push_back(p.osmId);
     }
-    roads_.push_back(std::move(ids));
+    roads_.push_back(std::move(road));
 }
 
 Cost RoadGraphBuilder::haversine(LatLon a, LatLon b) {
@@ -40,24 +62,28 @@ RoadMap RoadGraphBuilder::build() {
     // 1. Give every point used by a road a temporary number, in the order first seen
     std::unordered_map<long long, int> temp;
     std::vector<long long> osmOf;
-    for (const auto& road : roads_)
-        for (long long id : road)
+    for (const Road& road : roads_)
+        for (long long id : road.ids)
             if (temp.emplace(id, static_cast<int>(osmOf.size())).second) osmOf.push_back(id);
     const int n = static_cast<int>(osmOf.size());
     if (n == 0) return RoadMap{};
 
-    // 2. Link neighboring points on each road; a point shared by two roads joins them
-    struct Link { int a, b; Cost meters; };
+    // 2. Link neighboring points on each road; a point shared by two roads joins them.
+    //    `adjacent` ignores direction (for finding pieces); `forward` and `backward` respect it.
+    struct Link { int a, b; Cost seconds; bool oneWay; };
     std::vector<Link> links;
-    std::vector<std::vector<int>> adjacent(n);
-    for (const auto& road : roads_)
-        for (std::size_t i = 1; i < road.size(); ++i) {
-            const int a = temp[road[i - 1]], b = temp[road[i]];
+    std::vector<std::vector<int>> adjacent(n), forward(n), backward(n);
+    for (const Road& road : roads_)
+        for (std::size_t i = 1; i < road.ids.size(); ++i) {
+            const int a = temp[road.ids[i - 1]], b = temp[road.ids[i]];
             if (a == b) continue;                       // the same point listed twice in a row
-            const Cost meters = std::max(haversine(points_[road[i - 1]], points_[road[i]]), kMinEdgeMeters);
-            links.push_back({a, b, meters});
+            const Cost meters = std::max(haversine(points_[road.ids[i - 1]], points_[road.ids[i]]), kMinEdgeMeters);
+            links.push_back({a, b, meters / road.speed, road.oneWay});
             adjacent[a].push_back(b);
             adjacent[b].push_back(a);
+            forward[a].push_back(b);
+            backward[b].push_back(a);
+            if (!road.oneWay) { forward[b].push_back(a); backward[a].push_back(b); }
         }
 
     // 3. Find the connected pieces with a search from every point not reached yet
@@ -96,10 +122,48 @@ RoadMap RoadGraphBuilder::build() {
             (pieceSize[p] == pieceSize[keep] && nearestToMiddle[p] < nearestToMiddle[keep]))
             keep = p;
 
-    // 5. Number the kept points 0 .. n-1 and place them in meters around the kept piece's middle
+    // 5. Driving: one-way roads can trap you inside the piece. Pick the node nearest the piece's
+    //    middle, and keep only the nodes it can reach AND that can reach it back (one search along
+    //    the roads, one against them). Then every kept node can reach every other.
+    std::vector<bool> kept(n);
+    for (int t = 0; t < n; ++t) kept[t] = piece[t] == keep;
+    if (mode_ == TravelMode::Drive) {
+        double pMinLat = 90, pMaxLat = -90, pMinLon = 180, pMaxLon = -180;
+        for (int t = 0; t < n; ++t) {
+            if (!kept[t]) continue;
+            const LatLon p = points_[osmOf[t]];
+            pMinLat = std::min(pMinLat, p.lat); pMaxLat = std::max(pMaxLat, p.lat);
+            pMinLon = std::min(pMinLon, p.lon); pMaxLon = std::max(pMaxLon, p.lon);
+        }
+        const LatLon pieceMiddle{(pMinLat + pMaxLat) / 2, (pMinLon + pMaxLon) / 2};
+        int center = -1;
+        Cost best = std::numeric_limits<Cost>::infinity();
+        for (int t = 0; t < n; ++t)
+            if (kept[t] && haversine(points_[osmOf[t]], pieceMiddle) < best) {
+                best = haversine(points_[osmOf[t]], pieceMiddle);
+                center = t;
+            }
+        auto reachable = [&](const std::vector<std::vector<int>>& edges) {
+            std::vector<bool> seen(n, false);
+            std::queue<int> q;
+            q.push(center);
+            seen[center] = true;
+            while (!q.empty()) {
+                const int cur = q.front();
+                q.pop();
+                for (int next : edges[cur])
+                    if (!seen[next]) { seen[next] = true; q.push(next); }
+            }
+            return seen;
+        };
+        const std::vector<bool> there = reachable(forward), back = reachable(backward);
+        for (int t = 0; t < n; ++t) kept[t] = there[t] && back[t];
+    }
+
+    // 6. Number the kept points 0 .. n-1 and place them in meters around their middle
     minLat = 90; maxLat = -90; minLon = 180; maxLon = -180;
     for (int t = 0; t < n; ++t) {
-        if (piece[t] != keep) continue;
+        if (!kept[t]) continue;
         const LatLon p = points_[osmOf[t]];
         minLat = std::min(minLat, p.lat); maxLat = std::max(maxLat, p.lat);
         minLon = std::min(minLon, p.lon); maxLon = std::max(maxLon, p.lon);
@@ -109,17 +173,21 @@ RoadMap RoadGraphBuilder::build() {
     const double metersPerDegLon = metersPerDegLat * std::cos(lat0 * kDegToRad);  // shrinks away from the equator
 
     RoadMap map;
+    map.heuristicScale = 1.0f / (mode_ == TravelMode::Walk ? kWalkSpeed : kTopDriveSpeed);
     std::vector<NodeId> newId(n, -1);
     for (int t = 0; t < n; ++t) {
-        if (piece[t] != keep) continue;
+        if (!kept[t]) continue;
         const LatLon p = points_[osmOf[t]];
         const float x = static_cast<float>((p.lon - lon0) * metersPerDegLon);
         const float y = static_cast<float>(-(p.lat - lat0) * metersPerDegLat);  // minus: north is up
         newId[t] = map.graph.addNode(x, y);
         nodeOf_[osmOf[t]] = newId[t];
     }
-    for (const Link& l : links)
-        if (piece[l.a] == keep) map.graph.addTwoWayEdge(newId[l.a], newId[l.b], l.meters);
+    for (const Link& l : links) {
+        if (!kept[l.a] || !kept[l.b]) continue;
+        if (l.oneWay) map.graph.addEdge(newId[l.a], newId[l.b], l.seconds);
+        else map.graph.addTwoWayEdge(newId[l.a], newId[l.b], l.seconds);
+    }
     return map;
 }
 

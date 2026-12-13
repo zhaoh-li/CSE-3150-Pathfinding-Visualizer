@@ -34,5 +34,35 @@ void contractsE() {
     Places places;
     for (NodeId id = 0; id < n; ++id)
         assert(places.nearestNode(m, m.graph.node(id).x, m.graph.node(id).y) == id);
+
+    // W3: driving: one-way roads only go forward, footpaths are left out, and every kept node can
+    // reach every other; walking ignores one-way. Weights are seconds (meters / speed).
+    {
+        RoadGraphBuilder drive(TravelMode::Drive), walk(TravelMode::Walk);
+        for (RoadGraphBuilder* rb : {&drive, &walk}) {
+            rb->addRoad({{1, {41.800, -72.250}}, {2, {41.801, -72.250}}, {3, {41.801, -72.249}}, {1, {41.800, -72.250}}},
+                        true, "residential", "Loop");
+            rb->addRoad({{3, {41.801, -72.249}}, {4, {41.802, -72.249}}}, false, "footway", "");
+        }
+        RoadMap d = drive.build(), w = walk.build();
+        assert(d.graph.nodeCount() == 3 && w.graph.nodeCount() == 4);
+        for (NodeId id = 0; id < 3; ++id) {
+            assert(d.graph.neighbors(id).size() == 1);           // one-way: only the forward edge
+            for (const Edge& e : d.graph.neighbors(id)) assert(e.weight > 0);
+        }
+        assert(w.graph.neighbors(*walk.nodeOf(1)).size() == 2);  // walking: both directions
+        for (NodeId from = 0; from < 3; ++from)
+            for (NodeId to = 0; to < 3; ++to) {
+                BFS bfs;
+                assert(!findPath(bfs, d.graph, from, to).empty());
+            }
+        assert(d.heuristicScale < w.heuristicScale);             // driving is faster
+
+        // A one-way dead end (node 6) can be reached but can't get back, so driving drops it
+        RoadGraphBuilder dead(TravelMode::Drive);
+        dead.addRoad({{1, {41.800, -72.250}}, {2, {41.801, -72.250}}}, false, "residential", "");
+        dead.addRoad({{2, {41.801, -72.250}}, {6, {41.802, -72.250}}}, true, "residential", "");
+        assert(dead.build().graph.nodeCount() == 2 && !dead.nodeOf(6));
+    }
 }
 }

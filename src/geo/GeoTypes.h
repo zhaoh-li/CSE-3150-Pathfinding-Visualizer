@@ -11,4 +11,6 @@ struct OsmPoint {
     LatLon pos;
 };
 
+enum class TravelMode { Walk, Drive };              // W3
+
 }

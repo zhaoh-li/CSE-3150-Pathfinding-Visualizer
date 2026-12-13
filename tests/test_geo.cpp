@@ -15,6 +15,7 @@
 #include "core/FindPath.h"
 #include <cmath>
 #include <iomanip>
+#include <string>
 #include <vector>
 
 // ---- Road graph tests (week 2) ----
@@ -39,7 +40,7 @@ static void testRoadGraphBuilder() {
     const pf::NodeId n1 = *b.nodeOf(1), n2 = *b.nodeOf(2), n3 = *b.nodeOf(3);
     assert(m.graph.neighbors(n2).size() == 2);               // the shared point links both roads
     assert(m.graph.neighbors(n1).size() == 1 && m.graph.neighbors(n1)[0].to == n2);   // both ways
-    assert(std::fabs(m.graph.neighbors(n1)[0].weight - 111.19f) < 0.05f);
+    assert(std::fabs(m.graph.neighbors(n1)[0].weight - 111.19f / (5 / 3.6f)) < 0.05f);   // seconds at 5 km/h
 
     // North is up (smaller y) and east is right (bigger x)
     assert(m.graph.node(n2).y < m.graph.node(n1).y);
@@ -57,24 +58,131 @@ static void testRoadGraphBuilder() {
 
     // Nothing added gives an empty map; a missing file gives nothing
     assert(pf::RoadGraphBuilder().build().graph.nodeCount() == 0);
-    assert(!pf::OsmLoader::load("no_such_file.json").has_value());
+    assert(!pf::OsmLoader::load("no_such_file.json", pf::TravelMode::Walk).has_value());
     std::cout << "Road graph builder tests passed!" << std::endl;
 }
 
-// The campus map: the largest piece, and A's BFS reaches all of it
-static void testCampusGraph() {
-    std::optional<pf::RoadMap> campus = pf::OsmLoader::load("data/uconn_storrs_roads.json");
-    assert(campus.has_value());
-    const int n = campus->graph.nodeCount();
-    std::cout << "Campus road graph: " << n << " nodes" << std::endl;
-    assert(n == 8273);                                        // the largest of the 8 groups
-
+// How many nodes a search from node 0 reaches, along the edges or against them
+static int reachedFrom0(const pf::Graph& g, bool againstEdges) {
+    pf::Graph r;
+    for (pf::NodeId id = 0; id < g.nodeCount(); ++id) r.addNode();
+    for (pf::NodeId id = 0; id < g.nodeCount(); ++id)
+        for (const pf::Edge& e : g.neighbors(id)) {
+            if (againstEdges) r.addEdge(e.to, id, e.weight);
+            else r.addEdge(id, e.to, e.weight);
+        }
     // BFS toward an extra node that nothing reaches: it explores everything it can, then stops
-    pf::Graph g = campus->graph;
-    const pf::NodeId unreachable = g.addNode();
+    const pf::NodeId unreachable = r.addNode();
     pf::BFS bfs;
-    assert(pf::findPath(bfs, g, 0, unreachable).empty());
-    assert(bfs.stats().nodesExpanded == n);
+    assert(pf::findPath(bfs, r, 0, unreachable).empty());
+    return bfs.stats().nodesExpanded;
+}
+
+// The campus map in both modes: positive weights, and every node can reach every other
+static void testCampusGraph() {
+    std::optional<pf::RoadMap> walk = pf::OsmLoader::load("data/uconn_storrs_roads.json", pf::TravelMode::Walk);
+    std::optional<pf::RoadMap> drive = pf::OsmLoader::load("data/uconn_storrs_roads.json", pf::TravelMode::Drive);
+    assert(walk && drive);
+    const int nw = walk->graph.nodeCount(), nd = drive->graph.nodeCount();
+    std::cout << "Campus road graph: " << nw << " nodes walking, " << nd << " driving" << std::endl;
+    assert(nw == 8273);                                       // the largest of the 8 groups, as in week 2
+    assert(nd > 100 && nd < nw);                              // footpaths are gone when driving
+
+    for (const pf::RoadMap* m : {&*walk, &*drive}) {
+        const int n = m->graph.nodeCount();
+        for (pf::NodeId id = 0; id < n; ++id)
+            for (const pf::Edge& e : m->graph.neighbors(id)) assert(e.weight > 0);
+        assert(reachedFrom0(m->graph, false) == n);           // 0 reaches everyone...
+        assert(reachedFrom0(m->graph, true) == n);            // ...and everyone reaches 0
+    }
+    assert(std::fabs(walk->heuristicScale - 1 / (5 / 3.6f)) < 1e-4f);
+    assert(std::fabs(drive->heuristicScale - 1 / (50 / 3.6f)) < 1e-4f);
+
+    // Some campus roads are one-way when driving: at least one edge has no edge back
+    int oneWayEdges = 0;
+    for (pf::NodeId id = 0; id < nd; ++id)
+        for (const pf::Edge& e : drive->graph.neighbors(id)) {
+            bool back = false;
+            for (const pf::Edge& r : drive->graph.neighbors(e.to)) back = back || r.to == id;
+            if (!back) ++oneWayEdges;
+        }
+    std::cout << "  one-way edges when driving: " << oneWayEdges << std::endl;
+    assert(oneWayEdges > 0);
+}
+
+// Writes a small Overpass-style file for the loader tests and returns its path
+static std::string writeFile(const std::string& name, const std::string& text) {
+    const std::string dir = std::string(PF_TEST_TMP) + "/geo_tmp";
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir + "/" + name) << text;
+    return dir + "/" + name;
+}
+
+static bool hasEdge(const pf::Graph& g, pf::NodeId a, pf::NodeId b) {
+    for (const pf::Edge& e : g.neighbors(a))
+        if (e.to == b) return true;
+    return false;
+}
+
+// Walk vs drive on small hand-made maps
+static void testTravelModes() {
+    // A one-way loop 1 -> 2 -> 3 -> 1, plus a two-way street 3 - 4, plus a footpath 4 - 5
+    auto build = [](pf::TravelMode mode, pf::RoadGraphBuilder& b) {
+        b = pf::RoadGraphBuilder(mode);
+        b.addRoad({at(1, 41.800, -72.250), at(2, 41.801, -72.250), at(3, 41.801, -72.249), at(1, 41.800, -72.250)},
+                  true, "residential", "Loop Road");
+        b.addRoad({at(3, 41.801, -72.249), at(4, 41.802, -72.249)}, false, "primary", "Main Street");
+        b.addRoad({at(4, 41.802, -72.249), at(5, 41.803, -72.249)}, false, "footway", "");
+        return b.build();
+    };
+    pf::RoadGraphBuilder w, d;
+    const pf::RoadMap walk = build(pf::TravelMode::Walk, w);
+    const pf::RoadMap drive = build(pf::TravelMode::Drive, d);
+
+    assert(walk.graph.nodeCount() == 5 && drive.graph.nodeCount() == 4);   // no footpath when driving
+    assert(!d.nodeOf(5) && w.nodeOf(5));
+    assert(hasEdge(drive.graph, *d.nodeOf(1), *d.nodeOf(2)) && !hasEdge(drive.graph, *d.nodeOf(2), *d.nodeOf(1)));
+    assert(hasEdge(walk.graph, *w.nodeOf(1), *w.nodeOf(2)) && hasEdge(walk.graph, *w.nodeOf(2), *w.nodeOf(1)));
+    assert(hasEdge(drive.graph, *d.nodeOf(4), *d.nodeOf(3)));                // two-way street stays two-way
+
+    // Weight = meters / speed: 111.19 m at 50 km/h when driving, at 5 km/h when walking
+    for (const pf::Edge& e : drive.graph.neighbors(*d.nodeOf(3)))
+        if (e.to == *d.nodeOf(4)) assert(std::fabs(e.weight - 111.19f / (50 / 3.6f)) < 0.01f);
+    for (const pf::Edge& e : walk.graph.neighbors(*w.nodeOf(3)))
+        if (e.to == *w.nodeOf(4)) assert(std::fabs(e.weight - 111.19f / (5 / 3.6f)) < 0.05f);
+
+    // Driving keeps only nodes that can get back: a one-way dead end (6) is dropped
+    pf::RoadGraphBuilder dead(pf::TravelMode::Drive);
+    dead.addRoad({at(1, 41.800, -72.250), at(2, 41.801, -72.250)}, false, "residential", "");
+    dead.addRoad({at(2, 41.801, -72.250), at(6, 41.802, -72.250)}, true, "residential", "");
+    assert(dead.build().graph.nodeCount() == 2 && !dead.nodeOf(6));
+
+    // Road types not in the speed table are left out in both modes
+    assert(pf::RoadGraphBuilder::speedFor("motorway", pf::TravelMode::Walk) == 0);
+    assert(pf::RoadGraphBuilder::speedFor("steps", pf::TravelMode::Drive) == 0);
+
+    // Through the loader: oneway=-1 runs against the point order; footpaths only -> nothing when driving
+    const std::string nodes = R"({"type":"node","id":1,"lat":41.800,"lon":-72.250},
+                                 {"type":"node","id":2,"lat":41.801,"lon":-72.250},
+                                 {"type":"node","id":3,"lat":41.801,"lon":-72.249})";
+    const std::string reversed = writeFile("reversed.json", R"({"elements":[)" + nodes + R"(,
+        {"type":"way","id":10,"nodes":[1,2,3,1],"tags":{"highway":"residential","oneway":"-1"}}]})");
+    std::optional<pf::RoadMap> r = pf::OsmLoader::load(reversed, pf::TravelMode::Drive);
+    assert(r && r->graph.nodeCount() == 3);
+    // Every node has exactly one way out, and from point 1 (the south one) it goes to point 3
+    // (the east one), not to point 2: 1 -> 3 -> 2 -> 1, against the listed order 1, 2, 3
+    for (pf::NodeId id = 0; id < 3; ++id) assert(r->graph.neighbors(id).size() == 1);
+    pf::NodeId south = 0, east = 0;
+    for (pf::NodeId id = 1; id < 3; ++id) {
+        if (r->graph.node(id).y > r->graph.node(south).y) south = id;
+        if (r->graph.node(id).x > r->graph.node(east).x) east = id;
+    }
+    assert(r->graph.neighbors(south)[0].to == east);
+    const std::string footOnly = writeFile("foot_only.json", R"({"elements":[)" + nodes + R"(,
+        {"type":"way","id":11,"nodes":[1,2,3],"tags":{"highway":"footway"}}]})");
+    assert(!pf::OsmLoader::load(footOnly, pf::TravelMode::Drive));
+    assert(pf::OsmLoader::load(footOnly, pf::TravelMode::Walk));
+    std::cout << "Travel mode tests passed!" << std::endl;
 }
 
 // One known route, to compare with a map app by hand:
@@ -90,7 +198,7 @@ static void testKnownRoute() {
     for (const pf::OsmRoad& road : data->roads) {
         std::vector<pf::OsmPoint> points;
         for (long long id : road.pointIds) points.push_back({id, position.at(id)});
-        b.addRoad(points);
+        b.addRoad(points, road.oneWay, road.type, road.name);
     }
     pf::RoadMap m = b.build();
     assert(b.nodeOf(fromOsm) && b.nodeOf(toOsm));
@@ -98,7 +206,8 @@ static void testKnownRoute() {
     pf::Dijkstra dijkstra;
     const pf::Path route = pf::findPath(dijkstra, m.graph, *b.nodeOf(fromOsm), *b.nodeOf(toOsm));
     assert(!route.empty());
-    const pf::Cost meters = dijkstra.stats().pathCost;
+    const pf::Cost seconds = dijkstra.stats().pathCost;
+    const pf::Cost meters = seconds * (5 / 3.6f);             // walking: every road is 5 km/h
     const pf::Cost straight = pf::RoadGraphBuilder::haversine(position.at(fromOsm), position.at(toOsm));
     assert(meters >= straight && meters <= 2 * straight);     // a real route: longer, but not wildly
 
@@ -108,7 +217,7 @@ static void testKnownRoute() {
               << "  from " << a.lat << ", " << a.lon << "  (Storrs Rd / N Eagleville Rd)\n"
               << "  to   " << z.lat << ", " << z.lon << "  (Hillside Rd / N Eagleville Rd)\n"
               << std::setprecision(0) << "  route " << meters << " m, straight line " << straight << " m, "
-              << route.size() << " points" << std::endl;
+              << route.size() << " points, " << seconds / 60 << " min walking" << std::endl;
 }
 
 int main() {
@@ -331,6 +440,7 @@ int main() {
 
     testRoadGraphBuilder();
     testCampusGraph();
+    testTravelModes();
     testKnownRoute();
     return 0;
 }
