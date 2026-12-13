@@ -53,6 +53,14 @@ void App::run() {
     rlImGuiSetup(true);                            // true = ImGui's dark theme
 
     ui_.setBrushSection([this] { editor_.drawBrushControls(brush_); });
+    // D's tools draw inside the panel; when one changes something, update() reacts next frame
+    ui_.setGridTools([this] { if (editor_.drawFileButtons(map_)) gridMapLoaded_ = true; });
+    ui_.setRoadTools([this] {
+        if (roadMap_ && editor_.drawPlacePicker(*roadMap_, start_, goal_)) markersMoved_ = true;
+    });
+    ui_.setRouteStats([this] {
+        if (roadMap_) editor_.drawRouteStats(*roadMap_, shownRoute(), source_ == MapSource::RoadWalk ? TravelMode::Walk : TravelMode::Drive);
+    });
     generators_.push_back(std::make_unique<RandomWallGenerator>());
     generators_.push_back(std::make_unique<CaveGenerator>());
     generators_.push_back(std::make_unique<MazeGenerator>());
@@ -88,8 +96,12 @@ void App::newGridMap() {
 // Start and goal in the grid's inside corners (moved into the largest open area if sealed off),
 // and no stops. Uses the map's own size, since a loaded map can be any size.
 void App::placeGridMarkers() {
-    const auto [sx, sy] = mainAreaCellNear(map_, 1, 1);
-    const auto [gx, gy] = mainAreaCellNear(map_, map_.width() - 2, map_.height() - 2);
+    // The corners are kept inside the map, so even a tiny loaded map (say 1 x 1) works
+    const int right = std::max(0, std::min(map_.width() - 2, map_.width() - 1));
+    const int bottom = std::max(0, std::min(map_.height() - 2, map_.height() - 1));
+    const int left = std::min(1, map_.width() - 1), top = std::min(1, map_.height() - 1);
+    const auto [sx, sy] = mainAreaCellNear(map_, left, top);
+    const auto [gx, gy] = mainAreaCellNear(map_, right, bottom);
     start_ = graph_.id(sx, sy);
     goal_ = graph_.id(gx, gy);
     stops_.clear();
@@ -214,6 +226,17 @@ void App::solveProblem() {
     result_ = problem_->solve(activeGraph());
 }
 
+// The route the panel describes: a finished shortest path, or a problem's legs joined into one
+Path App::shownRoute() const {
+    if (settings_.mode == "Shortest path") return pf_ && searchDone_ ? pf_->path() : Path{};
+    Path route;
+    if (!result_) return route;
+    for (const Path& leg : result_->legs)
+        for (std::size_t i = 0; i < leg.size(); ++i)
+            if (route.empty() || i > 0) route.push_back(leg[i]);   // each leg starts where the last ended
+    return route;
+}
+
 RunStats App::shownStats() const {
     if (settings_.mode == "Shortest path") return pf_ ? pf_->stats() : RunStats{};
     RunStats s;
@@ -240,6 +263,15 @@ void App::handleInput() {
     }
 
     if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return;
+    if (roadMap_ && settings_.tool == MouseTool::BlockRoad && !shift) {
+        // Blocking changes the graph, so drop the search first (even if no road is near the
+        // click, since only D's function knows), then start again, paused
+        resetSearch();
+        editor_.handleRoadClick(*roadMap_, renderer_.worldToRoad(renderer_.screenToWorld(GetMousePosition())));
+        restartSearch();
+        pausePlayback();
+        return;
+    }
     const std::optional<NodeId> cell = nodeUnderMouse();
     if (!cell) return;                             // off the grid, or a wall
     if (shift) {
@@ -311,6 +343,21 @@ void App::update() {
     // A new map, Reset, or a different algorithm restarts the search, paused at the start.
     if (settings_.source != source_) {             // grid / walking / driving
         setSource(settings_.source);
+        return;
+    }
+    if (gridMapLoaded_) {                          // D's Load button replaced map_
+        gridMapLoaded_ = false;
+        resetSearch();                             // before graph_ is rebuilt
+        graph_ = map_.toGraph();
+        placeGridMarkers();                        // the loaded map can be any size
+        restartSearch();
+        pausePlayback();
+        return;
+    }
+    if (markersMoved_) {                           // D's place picker moved start or goal
+        markersMoved_ = false;
+        restartSearch();
+        pausePlayback();
         return;
     }
     if (settings_.newMap && !roadMap_) {

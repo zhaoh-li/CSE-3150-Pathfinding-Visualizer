@@ -7,7 +7,7 @@
 namespace pf {
 
 // What the left mouse button does on the map
-enum class MouseTool { Start, Goal, Paint };                          // W2
+enum class MouseTool { Start, Goal, Paint, BlockRoad };               // W2  W3: + BlockRoad (road maps only)
 
 // Which map is shown: the generated grid, or the campus road map in a travel mode
 enum class MapSource { Grid, RoadWalk, RoadDrive };                 // W3
@@ -40,12 +40,18 @@ public:
     // Extra controls drawn under the Paint tool (D's brush controls), set once by the app
     void setBrushSection(std::function<void()> section) { brushSection_ = std::move(section); }
     void setMapTypes(std::vector<std::string> names) { mapTypes_ = std::move(names); }   // set once
+    // W3  D's tools, set once by the app: grid maps get the file buttons, road maps the place
+    // picker (both in the Map section) and the route stats (in the Stats section)
+    void setGridTools(std::function<void()> section) { gridTools_ = std::move(section); }
+    void setRoadTools(std::function<void()> section) { roadTools_ = std::move(section); }
+    void setRouteStats(std::function<void()> section) { routeStats_ = std::move(section); }
     void setMessage(std::string text) { message_ = std::move(text); }   // W3  shown above the stats; "" = none
     void setSource(MapSource s) { settings_.source = s; }                // W3  e.g. back to Grid if a load fails
 private:
     Settings settings_;      // what persists between frames; the one-frame flags are cleared each frame
     SearchStatus status_ = SearchStatus::Ready;
     std::function<void()> brushSection_;
+    std::function<void()> gridTools_, roadTools_, routeStats_;
     std::vector<std::string> mapTypes_;
     std::string message_;
 };

@@ -96,20 +96,25 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
         }
         ImGui::SameLine();
         if (ImGui::Button("New map", ImVec2(-1, 0))) settings_.newMap = true;
+        if (gridTools_) gridTools_();                // D's save / load buttons
+    } else if (roadTools_) {
+        roadTools_();                                // D's From / To place picker
     }
 
     ImGui::SeparatorText("Mouse");
-    if (!grid && settings_.tool == MouseTool::Paint) settings_.tool = MouseTool::Start;   // no painting roads
+    if (!grid && settings_.tool == MouseTool::Paint) settings_.tool = MouseTool::Start;       // no painting roads
+    if (grid && settings_.tool == MouseTool::BlockRoad) settings_.tool = MouseTool::Start;    // no roads to block
     int tool = static_cast<int>(settings_.tool);
     ImGui::RadioButton("Start", &tool, static_cast<int>(MouseTool::Start));
     ImGui::SameLine();
     ImGui::RadioButton("Goal", &tool, static_cast<int>(MouseTool::Goal));
-    if (grid) {
-        ImGui::SameLine();
-        ImGui::RadioButton("Paint", &tool, static_cast<int>(MouseTool::Paint));
-    }
+    ImGui::SameLine();
+    if (grid) ImGui::RadioButton("Paint", &tool, static_cast<int>(MouseTool::Paint));
+    else ImGui::RadioButton("Block road", &tool, static_cast<int>(MouseTool::BlockRoad));
     settings_.tool = static_cast<MouseTool>(tool);
-    if (!grid) {
+    if (!grid && settings_.tool == MouseTool::BlockRoad) {
+        ImGui::TextDisabled("Click a road to block it; click again to open it.\nShift-click: add a stop.");
+    } else if (!grid) {
         ImGui::TextDisabled("Left-click: the nearest road point.\nShift-click: add a stop.");
     } else if (settings_.tool == MouseTool::Paint) {
         ImGui::TextDisabled("Drag to paint. Shift-click: add a stop.");
@@ -142,6 +147,8 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
         ImGui::TextDisabled(mst ? "Tree cost:      -" : "Path cost:      -");
         ImGui::TextDisabled(mst ? "Tree edges:     -" : "Path length:    -");
     }
+
+    if (!grid && routeStats_) routeStats_();             // D's distance, time and streets
 
     ImGui::SeparatorText("Legend");
     if (grid) {

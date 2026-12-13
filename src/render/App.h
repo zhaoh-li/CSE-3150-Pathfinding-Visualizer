@@ -43,6 +43,7 @@ private:
     bool loadRoadMap(const std::string& path, TravelMode mode);   // W3  false if the file can't be loaded
     const Graph& activeGraph() const;              // W3  the road graph if one is loaded, else graph_
     float heuristicScale() const;                  // W3  1 on the grid, E's scale on a road map
+    Path shownRoute() const;                       // W3  for D's route stats
 
     Map map_;                                      // W1
     GridGraph graph_{0, 0};                        // W1
@@ -62,6 +63,8 @@ private:
     std::string message_;                          // W3  shown in the panel (e.g. too many stops); cleared with the result
     std::optional<RoadMap> roadMap_;               // W3  the campus map, while a road source is shown
     MapSource source_ = MapSource::Grid;           // W3  the source currently shown
+    bool gridMapLoaded_ = false;                   // W3  set by D's Load button, handled in update()
+    bool markersMoved_ = false;                    // W3  set by D's place picker, handled in update()
     std::unique_ptr<Pathfinder> pf_;               // W1
     bool searchDone_ = false;                      // W1  step() returned false
     float stepBudget_ = 0.0f;                      // W1  steps owed at the chosen speed (time accumulator)
