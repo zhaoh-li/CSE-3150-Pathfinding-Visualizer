@@ -35,6 +35,7 @@ ProblemResult WaypointProblem::route(const Graph& g) {
     // Only one stop
     if (stops_.size() == 1) {
         result.legs.push_back(Path{stops_[0]});
+        result.stopOrder = stops_;
         return result;
     }
 
@@ -62,6 +63,7 @@ ProblemResult WaypointProblem::route(const Graph& g) {
         result.legs.push_back(std::move(path));
     }
 
+    result.stopOrder = stops_;          // waypoints keep the order they were given
     return result;
 }
 

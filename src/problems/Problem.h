@@ -11,6 +11,8 @@ struct ProblemResult {
     std::vector<Path> legs;                            // W1  one path per leg, in visiting order
     Cost   totalCost = 0;                              // W1
     double micros = 0;                                 // W2  the whole solve, every search included
+    std::vector<NodeId> stopOrder;                     // W2  stops in visiting order, start first,
+                                                       //     the return to the start not repeated
 };
 
 // Base class for every mode. Modes solve all at once; only C's plain shortest path animates.

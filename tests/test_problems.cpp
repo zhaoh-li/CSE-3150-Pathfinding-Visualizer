@@ -1,9 +1,12 @@
 #include "problems/Problem.h"
+#include "problems/Tour.h"
+#include "core/FindPath.h"
 #include "core/Algorithm.h"
 #include "core/Graph.h"
 #include <cassert>
 #include <iostream>
 #include <memory>
+#include <vector>
 
 using namespace pf;
 
@@ -25,6 +28,117 @@ void printResult(const ProblemResult& result) {
 
     std::cout << "Total cost: "
               << result.totalCost << "\n\n";
+}
+
+// A square A-B-C-D-A with sides costing 1 and both diagonals costing 5 (two-way).
+// Stops given as A, C, B, D. By hand, with the cheapest route for every pair:
+//   given order A,C,B,D,A = 2 + 1 + 2 + 1 = 6
+//   around the square A,B,C,D,A = 1 + 1 + 1 + 1 = 4   <- the best (A,D,C,B also 4; first one wins)
+// 3 stops to arrange after the start, so 3! = 6 orders are tried.
+static void testTourSquare() {
+    Graph g;
+    for (int i = 0; i < 4; ++i) g.addNode();
+    const NodeId A = 0, B = 1, C = 2, D = 3;
+    g.addTwoWayEdge(A, B, 1);
+    g.addTwoWayEdge(B, C, 1);
+    g.addTwoWayEdge(C, D, 1);
+    g.addTwoWayEdge(D, A, 1);
+    g.addTwoWayEdge(A, C, 5);
+    g.addTwoWayEdge(B, D, 5);
+
+    TourProblem tour(TourProblem::Method::BruteForce);
+    tour.setPathfinder(std::make_unique<Dijkstra>());
+    tour.setStops({A, C, B, D});
+    ProblemResult r = tour.solve(g);
+
+    assert(r.totalCost == 4);
+    assert((r.stopOrder == std::vector<NodeId>{A, B, C, D}));
+    assert(r.legs.size() == 4);
+    assert((r.legs[0] == Path{A, B}) && (r.legs[3] == Path{D, A}));   // ends back at the start
+    assert(tour.ordersTried() == 6);
+    assert(r.micros > 0);
+    std::cout << "Tour on the square: cost " << r.totalCost << " (the given order would cost 6)\n";
+}
+
+// One-way triangle: A->B, B->C, C->A cost 1; the reverse edges cost 10.
+// Stops A, C, B. By hand: A,C,B,A = 2 + 2 + 2 = 6 (each hop goes the long way round);
+// A,B,C,A = 1 + 1 + 1 = 3. The direction matters.
+static void testTourOneWay() {
+    Graph g;
+    for (int i = 0; i < 3; ++i) g.addNode();
+    const NodeId A = 0, B = 1, C = 2;
+    g.addEdge(A, B, 1); g.addEdge(B, C, 1); g.addEdge(C, A, 1);
+    g.addEdge(B, A, 10); g.addEdge(C, B, 10); g.addEdge(A, C, 10);
+
+    TourProblem tour(TourProblem::Method::BruteForce);
+    tour.setPathfinder(std::make_unique<Dijkstra>());
+    tour.setStops({A, C, B});
+    ProblemResult r = tour.solve(g);
+    assert(r.totalCost == 3);
+    assert((r.stopOrder == std::vector<NodeId>{A, B, C}));
+    assert(tour.ordersTried() == 2);
+}
+
+// The trip back to the start must be part of choosing the order.
+// One-way edges: S->X 1, X->Y 1, Y->S 2, S->Y 1, Y->X 1, X->S 1. By hand:
+//   S,X,Y without the return costs 2, with the return 2 + 2 = 4
+//   S,Y,X without the return costs 2, with the return 2 + 1 = 3   <- the real best
+// Ignoring the return would see a tie and keep S,X,Y.
+static void testTourReturnMatters() {
+    Graph g;
+    for (int i = 0; i < 3; ++i) g.addNode();
+    const NodeId S = 0, X = 1, Y = 2;
+    g.addEdge(S, X, 1); g.addEdge(X, Y, 1); g.addEdge(Y, S, 2);
+    g.addEdge(S, Y, 1); g.addEdge(Y, X, 1); g.addEdge(X, S, 1);
+
+    TourProblem tour(TourProblem::Method::BruteForce);
+    tour.setPathfinder(std::make_unique<Dijkstra>());
+    tour.setStops({S, X, Y});
+    ProblemResult r = tour.solve(g);
+    assert(r.totalCost == 3);
+    assert((r.stopOrder == std::vector<NodeId>{S, Y, X}));
+}
+
+// The special cases, on the line a - b - c - d (cost 1 each, two-way) plus e on its own
+static void testTourEdgeCases() {
+    Graph g;
+    for (int i = 0; i < 5; ++i) g.addNode();
+    const NodeId a = 0, b = 1, c = 2, d = 3, e = 4;
+    g.addTwoWayEdge(a, b, 1);
+    g.addTwoWayEdge(b, c, 1);
+    g.addTwoWayEdge(c, d, 1);
+
+    TourProblem tour(TourProblem::Method::BruteForce);
+    tour.setStops({a, b});
+    assert(tour.solve(g).legs.empty());                  // no pathfinder: empty
+
+    tour.setPathfinder(std::make_unique<Dijkstra>());
+    tour.setStops({});
+    assert(tour.solve(g).legs.empty());                  // 0 stops: empty
+
+    tour.setStops({c});
+    ProblemResult one = tour.solve(g);                   // 1 stop: just the start, cost 0
+    assert(one.legs.size() == 1 && (one.legs[0] == Path{c}) && one.totalCost == 0);
+
+    tour.setStops({a, d});
+    ProblemResult two = tour.solve(g);                   // 2 stops: there and back, 3 + 3
+    assert(two.legs.size() == 2 && two.totalCost == 6);
+    assert((two.legs[0] == Path{a, b, c, d}) && (two.legs[1] == Path{d, c, b, a}));
+
+    tour.setStops({a, a, b});
+    ProblemResult repeated = tour.solve(g);              // a repeated stop is kept, at cost 0
+    assert(repeated.legs.size() == 3 && repeated.totalCost == 2);
+
+    tour.setStops({a, e, d});
+    ProblemResult unreachable = tour.solve(g);           // e can't be reached: empty
+    assert(unreachable.legs.empty() && unreachable.totalCost == 0);
+
+    tour.setStops({a, b, c, d, a, b, c, d, a});          // 9 stops: allowed, 8! orders
+    ProblemResult nine = tour.solve(g);
+    assert(!nine.legs.empty() && tour.ordersTried() == 40320);
+
+    tour.setStops({a, b, c, d, a, b, c, d, a, b});       // 10 stops: over the limit, empty
+    assert(tour.solve(g).legs.empty());
 }
 
 int main() {
@@ -87,6 +201,11 @@ int main() {
     WaypointProblem noPathfinder;
     noPathfinder.setStops({a, b});
     assert(noPathfinder.solve(g).legs.empty());
+
+    testTourSquare();
+    testTourOneWay();
+    testTourReturnMatters();
+    testTourEdgeCases();
 
     std::cout << "test_problems: all passed\n";
 
