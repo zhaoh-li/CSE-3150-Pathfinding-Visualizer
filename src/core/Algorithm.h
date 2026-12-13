@@ -1,5 +1,6 @@
 #pragma once
 #include "Graph.h"
+#include "MinHeap.h"
 #include "RunStats.h"
 #include <functional>
 #include <memory>
@@ -64,9 +65,7 @@ protected:
     virtual Cost priority(NodeId id) const;                            // W2  returns dist_[id]; A* overrides it
     void dropOldEntries();                                             // W2  removes queue entries of visited nodes
     std::vector<Cost> dist_;
-    std::priority_queue<std::pair<Cost, NodeId>,
-                        std::vector<std::pair<Cost, NodeId>>,
-                        std::greater<>> frontier_;
+    MinHeap<std::pair<Cost, NodeId>> frontier_;                         // W3  was std::priority_queue with std::greater<>
 };
 
 class AStar : public Dijkstra {                                        // W2

@@ -1,12 +1,14 @@
 #include "core/Algorithm.h"
 #include "core/Factory.h"
 #include "core/FindPath.h"
+#include "core/MinHeap.h"
 #include "core/Timer.h"
 #include "gen/Generator.h"
 #include <cassert>
 #include <chrono>
 #include <iostream>
 #include <memory>
+#include <queue>
 #include <random>
 #include <string>
 #include <thread>
@@ -382,6 +384,40 @@ static void testBlocking() {
     assert(d.stats().pathCost == 2);                            // compare cost, not nodes (ties may differ)
 }
 
+// MinHeap gives the same order as std::priority_queue with std::greater<>, over 10,000 random
+// pushes mixed with pops, including many duplicates and (cost, node) pairs like Dijkstra's
+static void testMinHeap() {
+    MinHeap<int> empty;
+    assert(empty.empty() && empty.size() == 0);
+
+    MinHeap<int> dup;                                            // duplicates all come out
+    for (int v : {3, 1, 3, 1, 2}) dup.push(v);
+    std::vector<int> out;
+    while (!dup.empty()) { out.push_back(dup.top()); dup.pop(); }
+    assert((out == std::vector<int>{1, 1, 2, 3, 3}));
+
+    std::mt19937 rng(7);
+    MinHeap<std::pair<Cost, NodeId>> heap;
+    std::priority_queue<std::pair<Cost, NodeId>, std::vector<std::pair<Cost, NodeId>>, std::greater<>> ref;
+    for (int i = 0; i < 10000; ++i) {
+        const std::pair<Cost, NodeId> item{static_cast<Cost>(rng() % 100), static_cast<NodeId>(rng() % 50)};
+        heap.push(item);
+        ref.push(item);
+        if (rng() % 3 == 0) {                                    // pop now and then, as a search does
+            assert(heap.top() == ref.top());
+            heap.pop();
+            ref.pop();
+        }
+        assert(heap.size() == static_cast<int>(ref.size()));
+    }
+    while (!ref.empty()) {
+        assert(heap.top() == ref.top());
+        heap.pop();
+        ref.pop();
+    }
+    assert(heap.empty());
+}
+
 int main() {
     testStraightLine();
     testUnreachable();
@@ -401,5 +437,6 @@ int main() {
     testFactory();
     testFactoryTemplate();
     testBlocking();
+    testMinHeap();
     std::cout << "test_core: all passed\n";
 }

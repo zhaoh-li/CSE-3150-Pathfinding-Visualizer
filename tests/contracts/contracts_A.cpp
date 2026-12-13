@@ -5,6 +5,7 @@
 #include "core/Factory.h"
 #include "core/FindPath.h"
 #include "core/Graph.h"
+#include "core/MinHeap.h"
 
 #include <cassert>
 #include <memory>
@@ -115,6 +116,17 @@ void contractsA() {
         g.setEdgeBlocked(1, 2, false);
         findPath(*pf, g, 0, 2);
         assert(pf->stats().pathCost == before && g.blockedEdges().empty());
+    }
+
+    // W3: MinHeap: the smallest item by Compare is on top, with the default std::less
+    {
+        MinHeap<int> h;
+        for (int v : {5, 2, 8, 2}) h.push(v);
+        assert(h.top() == 2 && h.size() == 4);
+        h.pop();
+        assert(h.top() == 2);
+        h.pop();
+        assert(h.top() == 5);
     }
 }
 }
