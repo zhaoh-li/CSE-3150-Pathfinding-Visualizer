@@ -1,4 +1,5 @@
 #include "Algorithm.h"
+#include "Factory.h"
 #include "Timer.h"
 #include <algorithm>
 #include <cassert>
@@ -240,15 +241,22 @@ Cost GreedyBestFirst::priority(NodeId id) const { return heuristic(id); }
 
 // ---- Factory ----
 
-std::unique_ptr<Pathfinder> PathfinderFactory::create(const std::string& name) {
-    if (name == "A*") return std::make_unique<AStar>();
-    if (name == "BFS") return std::make_unique<BFS>();
-    if (name == "DFS") return std::make_unique<DFS>();
-    if (name == "Dijkstra") return std::make_unique<Dijkstra>();
-    if (name == "Greedy") return std::make_unique<GreedyBestFirst>();
-    return nullptr;
+// Built once, the first time it's needed. Adding an algorithm means adding one line here.
+static const Factory<Pathfinder>& algorithms() {
+    static const Factory<Pathfinder> factory = [] {
+        Factory<Pathfinder> f;
+        f.add("A*", [] { return std::make_unique<AStar>(); });
+        f.add("BFS", [] { return std::make_unique<BFS>(); });
+        f.add("DFS", [] { return std::make_unique<DFS>(); });
+        f.add("Dijkstra", [] { return std::make_unique<Dijkstra>(); });
+        f.add("Greedy", [] { return std::make_unique<GreedyBestFirst>(); });
+        return f;
+    }();
+    return factory;
 }
 
-std::vector<std::string> PathfinderFactory::names() { return {"A*", "BFS", "DFS", "Dijkstra", "Greedy"}; }
+std::unique_ptr<Pathfinder> PathfinderFactory::create(const std::string& name) { return algorithms().create(name); }
+
+std::vector<std::string> PathfinderFactory::names() { return algorithms().names(); }
 
 }

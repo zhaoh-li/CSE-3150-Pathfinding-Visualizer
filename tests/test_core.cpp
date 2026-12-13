@@ -1,4 +1,5 @@
 #include "core/Algorithm.h"
+#include "core/Factory.h"
 #include "core/FindPath.h"
 #include "core/Timer.h"
 #include "gen/Generator.h"
@@ -333,6 +334,20 @@ static void testFactory() {
     assert(PathfinderFactory::create("NoSuchAlgorithm") == nullptr);
 }
 
+// Factory<Base>: unknown names give nullptr, a name added again replaces the old one,
+// and names() comes out sorted whatever order they were added in
+static void testFactoryTemplate() {
+    Factory<Pathfinder> f;
+    assert(f.names().empty() && f.create("BFS") == nullptr);
+    f.add("Dijkstra", [] { return std::make_unique<Dijkstra>(); });
+    f.add("BFS", [] { return std::make_unique<Dijkstra>(); });   // wrong on purpose, replaced next
+    f.add("BFS", [] { return std::make_unique<BFS>(); });
+    assert((f.names() == std::vector<std::string>{"BFS", "Dijkstra"}));
+    assert(f.create("BFS")->name() == "BFS");
+    assert(f.create("Dijkstra")->name() == "Dijkstra");
+    assert(f.create("bfs") == nullptr);                           // names are case-sensitive
+}
+
 int main() {
     testStraightLine();
     testUnreachable();
@@ -350,5 +365,6 @@ int main() {
     testTiming();
     testSeededMaps();
     testFactory();
+    testFactoryTemplate();
     std::cout << "test_core: all passed\n";
 }

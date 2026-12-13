@@ -86,7 +86,7 @@ protected:
     Cost priority(NodeId id) const override;     // heuristic only, so the cost so far is ignored
 };
 
-// Keeps these two functions all project long.
+// Keeps these two functions all project long. W3: built on Factory<Pathfinder> inside Algorithm.cpp
 class PathfinderFactory {                                              // W1
 public:
     static std::unique_ptr<Pathfinder> create(const std::string& name);   // nullptr if unknown

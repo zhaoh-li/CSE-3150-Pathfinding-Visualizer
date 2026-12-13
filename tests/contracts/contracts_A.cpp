@@ -2,6 +2,7 @@
 // in the week that function lands. Keep the asserts in this function only.
 #include "Contracts.h"
 #include "core/Algorithm.h"
+#include "core/Factory.h"
 #include "core/FindPath.h"
 #include "core/Graph.h"
 
@@ -9,6 +10,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace pf {
 void contractsA() {
@@ -76,6 +78,17 @@ void contractsA() {
         findPath(*astar, grid, grid.id(0, 2), grid.id(4, 3));
         assert(astar->stats().pathCost == dijkstra->stats().pathCost);
         assert(astar->stats().nodesExpanded == dijkstra->stats().nodesExpanded);
+    }
+
+    // W3: Factory<Base>: nullptr for an unknown name, adding a name again replaces it, names() sorted
+    {
+        Factory<Pathfinder> f;
+        f.add("Dijkstra", [] { return std::make_unique<Dijkstra>(); });
+        f.add("BFS", [] { return std::make_unique<Dijkstra>(); });
+        f.add("BFS", [] { return std::make_unique<BFS>(); });
+        assert(f.create("Unknown") == nullptr);
+        assert(f.create("BFS")->name() == "BFS");
+        assert((f.names() == std::vector<std::string>{"BFS", "Dijkstra"}));
     }
 }
 }
