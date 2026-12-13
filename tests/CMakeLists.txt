@@ -23,3 +23,7 @@ target_compile_definitions(test_contracts PRIVATE PF_TEST_TMP="${CMAKE_CURRENT_B
 add_executable(console_demo console_demo.cpp)
 target_link_libraries(console_demo PRIVATE pf_core pf_gen pf_problems)
 pf_warnings(console_demo)
+# The benchmark for the report (owner: D): run by hand from a Release build, see benchmark.cpp
+add_executable(benchmark benchmark.cpp)
+target_link_libraries(benchmark PRIVATE pf_core pf_gen pf_editor)
+pf_warnings(benchmark)

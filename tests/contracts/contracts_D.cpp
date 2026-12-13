@@ -1,6 +1,7 @@
 #include "Contracts.h"
 #include "gen/Generator.h"
 #include "editor/TerrainBrush.h"
+#include "editor/Benchmark.h"
 #include <cassert>
 #include <queue>
 #include <vector>
@@ -78,5 +79,19 @@ void contractsD() {
     brush.setRadius(2);
     brush.paint(painted, 0, 0);
     assert(painted.at(0, 2) == Terrain::Water && painted.at(2, 2) == Terrain::Water); // (2,2) already painted
+
+    // W3: Benchmark: a map where the goal can't be reached counts toward time and nodes expanded,
+    // but not toward the cost; if every map fails, avgCost and successes are 0
+    {
+        class AllWalls : public MapGenerator {
+        public:
+            std::string name() const override { return "All walls"; }
+            Map generate(int w, int h, unsigned) override { return Map(w, h, Terrain::Wall); }
+        } walls;
+        for (const BenchmarkRow& r : Benchmark().run(walls, 2, 7))
+            assert(r.successes == 0 && r.avgCost == 0 && r.avgExpanded > 0);
+        MazeGenerator mz;
+        for (const BenchmarkRow& r : Benchmark().run(mz, 2, 9)) assert(r.successes == 2 && r.avgCost > 0);
+    }
 }
 }
