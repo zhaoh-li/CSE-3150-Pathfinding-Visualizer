@@ -109,11 +109,13 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
     if (ImGui::Button("Clear stops", ImVec2(-1, 0))) settings_.clearStops = true;
 
     ImGui::SeparatorText("Stats");
+    if (!message_.empty()) ImGui::TextColored(toImGui(kGoal), "%s", message_.c_str());
+    const bool mst = settings_.mode == "MST";             // a tree, not a path
     switch (status_) {
         case SearchStatus::Ready:   ImGui::TextDisabled(animated ? "Ready: press Play or Step" : "Ready: press Solve"); break;
         case SearchStatus::Running: ImGui::TextColored(toImGui(kFrontier), "Running..."); break;
         case SearchStatus::Paused:  ImGui::TextColored(toImGui(kFrontier), "Paused"); break;
-        case SearchStatus::Found:   ImGui::TextColored(toImGui(kStart), "Finished: path found"); break;
+        case SearchStatus::Found:   ImGui::TextColored(toImGui(kStart), mst ? "Finished: tree built" : "Finished: path found"); break;
         case SearchStatus::NoRoute: ImGui::TextColored(toImGui(kGoal), "Finished: no route"); break;
     }
     const bool found = (status_ == SearchStatus::Found);    // cost and length only mean something then
@@ -121,11 +123,12 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
     else ImGui::TextDisabled("Nodes expanded: -");
     ImGui::Text("Search time:    %.0f us", stats.micros);           // us = microseconds
     if (found) {
-        ImGui::Text("Path cost:      %.0f", static_cast<double>(stats.pathCost));
-        ImGui::Text("Path length:    %d steps", stats.pathLength);
+        ImGui::Text(mst ? "Tree cost:      %.0f" : "Path cost:      %.0f", static_cast<double>(stats.pathCost));
+        if (mst) ImGui::Text("Tree edges:     %d", stats.pathLength);
+        else ImGui::Text("Path length:    %d steps", stats.pathLength);
     } else {
-        ImGui::TextDisabled("Path cost:      -");
-        ImGui::TextDisabled("Path length:    -");
+        ImGui::TextDisabled(mst ? "Tree cost:      -" : "Path cost:      -");
+        ImGui::TextDisabled(mst ? "Tree edges:     -" : "Path length:    -");
     }
 
     ImGui::SeparatorText("Legend");

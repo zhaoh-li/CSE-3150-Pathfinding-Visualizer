@@ -103,6 +103,8 @@ void Renderer::drawPath(const Graph& g, const Path& p) {
 }
 
 void Renderer::drawResult(const Graph& g, const ProblemResult& r) {
+    for (const auto& [a, b] : r.treeEdges)                // MST: a thin line per tree edge
+        drawLine(g, Path{a, b}, cellSize_, cellSize_ * 0.15f, kTreeEdge);
     const std::size_t colors = sizeof(kLegColors) / sizeof(kLegColors[0]);
     for (std::size_t i = 0; i < r.legs.size(); ++i)
         drawLine(g, r.legs[i], cellSize_, cellSize_ * 0.3f, kLegColors[i % colors]);

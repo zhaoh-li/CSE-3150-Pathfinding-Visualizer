@@ -19,6 +19,7 @@ constexpr Color kGoal{220, 50, 50, 255};
 constexpr Color kStop{255, 255, 255, 255};
 constexpr Color kStopText{20, 20, 24, 255};
 constexpr Color kRouteLine{255, 255, 255, 230};
+constexpr Color kTreeEdge{255, 255, 255, 200};          // MST edges
 // One color per waypoint leg, repeating
 constexpr Color kLegColors[] = {{255, 140, 0, 255}, {0, 200, 220, 255}, {230, 70, 200, 255},
                                 {120, 220, 60, 255}, {255, 220, 40, 255}};

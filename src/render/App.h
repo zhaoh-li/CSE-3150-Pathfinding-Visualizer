@@ -51,6 +51,7 @@ private:
     std::unique_ptr<Problem> problem_;             // W2
     std::optional<ProblemResult> result_;          // W2  the last solve, until something changes
     std::string shownMode_ = "Shortest path";      // W2  the mode last frame, to notice a switch
+    std::string message_;                          // W3  shown in the panel (e.g. too many stops); cleared with the result
     std::unique_ptr<Pathfinder> pf_;               // W1
     bool searchDone_ = false;                      // W1  step() returned false
     float stepBudget_ = 0.0f;                      // W1  steps owed at the chosen speed (time accumulator)

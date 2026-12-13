@@ -3,6 +3,7 @@
 #include "Colors.h"
 #include "Layout.h"
 #include "core/Algorithm.h"
+#include "problems/Tour.h"
 #include "imgui.h"
 #include "raylib.h"
 #include "rlImGui.h"
@@ -13,7 +14,17 @@
 namespace pf {
 
 namespace {
-const std::vector<std::string> kModeNames = {"Shortest path", "Waypoints"};
+// "Shortest path" (the animated search), then every problem mode in B's factory
+const std::vector<std::string>& modeNames() {
+    static const std::vector<std::string> names = [] {
+        std::vector<std::string> all{"Shortest path"};
+        for (const std::string& n : problemFactory().names()) all.push_back(n);
+        return all;
+    }();
+    return names;
+}
+
+bool isTour(const std::string& mode) { return mode.rfind("Tour", 0) == 0; }   // "Tour (exact)", "Tour (nearest neighbor)"
 
 // 60 x 45 cells at 16 px fill the 960 x 720 map area exactly
 constexpr int kMapCols = 60;
@@ -97,6 +108,7 @@ void App::pausePlayback() {
 SearchStatus App::searchStatus() const {
     if (settings_.mode != "Shortest path") {      // problem modes: solved or not
         if (!result_) return SearchStatus::Ready;
+        if (settings_.mode == "MST") return SearchStatus::Found;   // never fails; its result has no legs
         return result_->legs.empty() ? SearchStatus::NoRoute : SearchStatus::Found;
     }
     if (!pf_) return SearchStatus::Ready;
@@ -108,16 +120,29 @@ SearchStatus App::searchStatus() const {
 void App::clearResult() {
     problem_.reset();
     result_.reset();
+    message_.clear();
 }
 
 void App::solveProblem() {
-    // Waypoints: start -> stops in click order -> goal, with the chosen algorithm and weight.
-    // The problem gets its own pathfinder, separate from the animated one.
-    problem_ = std::make_unique<WaypointProblem>();
+    clearResult();
+    // The exact tour tries every order, so it has a limit (the start counts as a stop)
+    if (settings_.mode == "Tour (exact)" && 1 + static_cast<int>(stops_.size()) > TourProblem::kMaxExactStops) {
+        message_ = "Exact tour: at most " + std::to_string(TourProblem::kMaxExactStops - 1) +
+                   " stops plus the start. Try nearest neighbor.";
+        return;
+    }
+    problem_ = problemFactory().create(settings_.mode);
+    if (!problem_) return;
+    // Each problem gets its own pathfinder, separate from the animated one (MST ignores it)
     problem_->setPathfinder(makePathfinder(settings_.algorithm, settings_.weight));
-    std::vector<NodeId> visit{start_};
-    visit.insert(visit.end(), stops_.begin(), stops_.end());
-    visit.push_back(goal_);
+    // Waypoints: start -> stops in click order -> goal. Tours: start and the stops, then back to
+    // the start, so no goal. MST: the whole map, no stops.
+    std::vector<NodeId> visit;
+    if (settings_.mode != "MST") {
+        visit.push_back(start_);
+        visit.insert(visit.end(), stops_.begin(), stops_.end());
+        if (!isTour(settings_.mode)) visit.push_back(goal_);
+    }
     problem_->setStops(visit);
     result_ = problem_->solve(graph_);
 }
@@ -129,6 +154,7 @@ RunStats App::shownStats() const {
     if (!result_) return s;
     s.pathCost = result_->totalCost;
     for (const Path& leg : result_->legs) s.pathLength += static_cast<int>(leg.size()) - 1;
+    if (settings_.mode == "MST") s.pathLength = static_cast<int>(result_->treeEdges.size());   // shown as "Tree edges"
     s.micros = result_->micros;
     return s;
 }
@@ -262,13 +288,23 @@ void App::draw() {
     } else if (result_) {
         renderer_.drawResult(graph_, *result_);
     }
-    renderer_.drawMarkers(graph_, start_, goal_);
-    renderer_.drawStops(graph_, stops_);
+    // MST covers the whole map, so no markers. Tours return to the start, so no goal.
+    const bool mst = settings_.mode == "MST", tour = isTour(settings_.mode);
+    if (!mst) renderer_.drawMarkers(graph_, start_, tour ? -1 : goal_);
+    if (mst) {
+        // no stops
+    } else if (tour && result_ && !result_->stopOrder.empty()) {
+        // After solving, number the stops in the order the tour visits them (the start is first)
+        renderer_.drawStops(graph_, std::vector<NodeId>(result_->stopOrder.begin() + 1, result_->stopOrder.end()));
+    } else {
+        renderer_.drawStops(graph_, stops_);
+    }
     renderer_.endWorld();
 
     rlImGuiBegin();
     ui_.setStatus(searchStatus());
-    settings_ = ui_.draw(shownStats(), PathfinderFactory::names(), kModeNames);
+    ui_.setMessage(message_);
+    settings_ = ui_.draw(shownStats(), PathfinderFactory::names(), modeNames());
     rlImGuiEnd();
 
     EndDrawing();

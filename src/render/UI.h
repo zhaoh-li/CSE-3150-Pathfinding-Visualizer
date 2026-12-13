@@ -23,7 +23,7 @@ public:
         MouseTool tool = MouseTool::Start;                         // W2
         bool  clearStops = false;                                  // W2  one-frame button
         std::string mapType = "Random Walls";                      // W2  a generator's name()
-        std::string mode = "Shortest path";                        // W2  "Shortest path" or "Waypoints"
+        std::string mode = "Shortest path";                        // W2  "Shortest path" or a problemFactory() name
         bool  solve = false;                                       // W2  one-frame: Solve in a problem mode
     };
     // stats.nodesExpanded < 0 shows as "-" (problem modes don't report it)
@@ -36,11 +36,13 @@ public:
     // Extra controls drawn under the Paint tool (D's brush controls), set once by the app
     void setBrushSection(std::function<void()> section) { brushSection_ = std::move(section); }
     void setMapTypes(std::vector<std::string> names) { mapTypes_ = std::move(names); }   // set once
+    void setMessage(std::string text) { message_ = std::move(text); }   // W3  shown above the stats; "" = none
 private:
     Settings settings_;      // what persists between frames; the one-frame flags are cleared each frame
     SearchStatus status_ = SearchStatus::Ready;
     std::function<void()> brushSection_;
     std::vector<std::string> mapTypes_;
+    std::string message_;
 };
 
 }
