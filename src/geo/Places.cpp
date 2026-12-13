@@ -19,4 +19,15 @@ NodeId Places::nearestNode(const RoadMap& m, float x, float y) const {
     return best;
 }
 
+void Places::add(RoadMap& m, const std::string& name, LatLon where) const {
+    assert(!m.coords.empty());
+    NodeId best = 0;
+    Cost bestMeters = std::numeric_limits<Cost>::infinity();
+    for (NodeId id = 0; id < static_cast<NodeId>(m.coords.size()); ++id) {
+        const Cost meters = RoadGraphBuilder::haversine(m.coords[id], where);
+        if (meters < bestMeters) { bestMeters = meters; best = id; }
+    }
+    m.places[name] = best;
+}
+
 }

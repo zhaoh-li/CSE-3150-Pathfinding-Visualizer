@@ -13,6 +13,8 @@ struct RoadMap {                                       // W2
     Graph graph;                                       // W2  node x, y = meters from the middle of the area,
                                                        //     x east, y south (so north is up on screen)
                                                        // W3  edge weight = seconds of travel in this mode
+    std::vector<LatLon> coords;                        // W3  real position of each node, by node ID
+    std::unordered_map<std::string, NodeId> places;    // W3  "Library" -> its nearest road node
     float heuristicScale = 1.0f;                       // W3  1 / top speed in m/s; C passes it to A*
 };
 

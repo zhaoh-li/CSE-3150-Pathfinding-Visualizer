@@ -1,7 +1,11 @@
 #include "OsmLoader.h"
+#include "Places.h"
+#include <filesystem>
 #include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 #include <fstream>
 #include <nlohmann/json.hpp>
 
@@ -127,6 +131,24 @@ std::optional<OsmData> OsmLoader::parse(const std::string& path) {
     }
 }
 
+// places.json sits next to the road file: [{"name": "Library", "lat": 41.80, "lon": -72.25}, ...].
+// A missing or broken file just means no places; the roads still load.
+void OsmLoader::addPlaces(RoadMap& map, const std::string& path) {
+    std::ifstream file(path);
+    if (!file.is_open()) return;
+    try {
+        const nlohmann::json list = nlohmann::json::parse(file);
+        std::vector<std::pair<std::string, LatLon>> read;   // read every entry before snapping any,
+        for (const auto& entry : list)                       // so a broken file adds nothing
+            read.push_back({entry.at("name").get<std::string>(),
+                            {entry.at("lat").get<double>(), entry.at("lon").get<double>()}});
+        Places places;
+        for (const auto& [name, where] : read) places.add(map, name, where);
+    } catch (const nlohmann::json::exception&) {
+        // broken file: no places
+    }
+}
+
 std::optional<RoadMap> OsmLoader::load(const std::string& path, TravelMode mode) {
     std::optional<OsmData> data = parse(path);
     if (!data) return std::nullopt;
@@ -142,6 +164,7 @@ std::optional<RoadMap> OsmLoader::load(const std::string& path, TravelMode mode)
     }
     RoadMap map = builder.build();
     if (map.graph.nodeCount() == 0) return std::nullopt;
+    addPlaces(map, (std::filesystem::path(path).parent_path() / "places.json").string());
     return map;
 }
 

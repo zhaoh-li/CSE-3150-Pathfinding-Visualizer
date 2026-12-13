@@ -64,5 +64,16 @@ void contractsE() {
         dead.addRoad({{2, {41.801, -72.250}}, {6, {41.802, -72.250}}}, true, "residential", "");
         assert(dead.build().graph.nodeCount() == 2 && !dead.nodeOf(6));
     }
+
+    // W3: coords has one entry per node, and a place maps to a node in the graph
+    {
+        RoadGraphBuilder rb;
+        rb.addRoad({{1, {41.800, -72.250}}, {2, {41.801, -72.250}}});
+        RoadMap r = rb.build();
+        assert(static_cast<int>(r.coords.size()) == r.graph.nodeCount());
+        Places p;
+        p.add(r, "Somewhere", {41.8009, -72.2501});
+        assert(r.places.at("Somewhere") == *rb.nodeOf(2));
+    }
 }
 }

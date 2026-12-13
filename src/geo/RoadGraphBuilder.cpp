@@ -181,6 +181,7 @@ RoadMap RoadGraphBuilder::build() {
         const float x = static_cast<float>((p.lon - lon0) * metersPerDegLon);
         const float y = static_cast<float>(-(p.lat - lat0) * metersPerDegLat);  // minus: north is up
         newId[t] = map.graph.addNode(x, y);
+        map.coords.push_back(p);                        // same order as the IDs
         nodeOf_[osmOf[t]] = newId[t];
     }
     for (const Link& l : links) {

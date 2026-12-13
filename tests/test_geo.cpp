@@ -185,6 +185,62 @@ static void testTravelModes() {
     std::cout << "Travel mode tests passed!" << std::endl;
 }
 
+// Places: coords match the IDs, places snap to the nearest node, and a missing or broken
+// places.json still loads the roads
+static void testPlaces() {
+    for (pf::TravelMode mode : {pf::TravelMode::Walk, pf::TravelMode::Drive}) {
+        std::optional<pf::RoadMap> m = pf::OsmLoader::load("data/uconn_storrs_roads.json", mode);
+        assert(m && static_cast<int>(m->coords.size()) == m->graph.nodeCount());   // no ID gaps
+        assert(m->places.size() == 8);
+        pf::Places places;
+        const bool walking = mode == pf::TravelMode::Walk;
+        if (walking) std::cout << "Places (meters from the place to its road node, walking / driving):\n";
+        for (const auto& [name, node] : m->places) {
+            assert(node >= 0 && node < m->graph.nodeCount());
+            const pf::Node& n = m->graph.node(node);
+            assert(places.nearestNode(*m, n.x, n.y) == node);  // its own position finds it again
+        }
+        if (!walking) continue;
+        std::optional<pf::RoadMap> d = pf::OsmLoader::load("data/uconn_storrs_roads.json", pf::TravelMode::Drive);
+        std::ifstream file("data/places.json");
+        for (const auto& entry : nlohmann::json::parse(file)) {
+            const std::string name = entry["name"];
+            const pf::LatLon where{entry["lat"], entry["lon"]};
+            const pf::Cost walk = pf::RoadGraphBuilder::haversine(where, m->coords[m->places.at(name)]);
+            const pf::Cost drive = pf::RoadGraphBuilder::haversine(where, d->coords[d->places.at(name)]);
+            std::cout << std::fixed << std::setprecision(0) << "  " << std::left << std::setw(25) << name << std::right
+                      << std::setw(5) << walk << " / " << std::setw(4) << drive << "\n";
+            assert(walk < 150);                                 // every place is near a walkable road
+        }
+    }
+
+    // Same name again replaces it; a place snaps to the node at its own position
+    pf::RoadGraphBuilder b;
+    b.addRoad({at(1, 41.800, -72.250), at(2, 41.801, -72.250)});
+    pf::RoadMap small = b.build();
+    pf::Places places;
+    places.add(small, "Here", {41.8004, -72.250});
+    assert(small.places.at("Here") == *b.nodeOf(1));
+    places.add(small, "Here", {41.8009, -72.250});
+    assert(small.places.size() == 1 && small.places.at("Here") == *b.nodeOf(2));
+
+    // A road file with no places.json next to it, and one with a broken places.json
+    const std::string road = R"({"elements":[{"type":"node","id":1,"lat":41.800,"lon":-72.250},
+        {"type":"node","id":2,"lat":41.801,"lon":-72.250},
+        {"type":"way","id":10,"nodes":[1,2],"tags":{"highway":"residential"}}]})";
+    std::filesystem::create_directories(std::string(PF_TEST_TMP) + "/geo_tmp/no_places");
+    std::filesystem::create_directories(std::string(PF_TEST_TMP) + "/geo_tmp/broken_places");
+    const std::string noPlaces = writeFile("no_places/roads.json", road);
+    std::filesystem::remove(std::string(PF_TEST_TMP) + "/geo_tmp/no_places/places.json");
+    const std::string broken = writeFile("broken_places/roads.json", road);
+    writeFile("broken_places/places.json", R"([{"name": "Good", "lat": 41.8, "lon": -72.25}, {"name": "Bad"}])");
+    for (const std::string& path : {noPlaces, broken}) {
+        std::optional<pf::RoadMap> m = pf::OsmLoader::load(path, pf::TravelMode::Walk);
+        assert(m && m->graph.nodeCount() == 2 && m->places.empty());
+    }
+    std::cout << "Place tests passed!" << std::endl;
+}
+
 // One known route, to compare with a map app by hand:
 // North Eagleville Road, from Storrs Road to Hillside Road (both are road crossings)
 static void testKnownRoute() {
@@ -441,6 +497,7 @@ int main() {
     testRoadGraphBuilder();
     testCampusGraph();
     testTravelModes();
+    testPlaces();
     testKnownRoute();
     return 0;
 }
