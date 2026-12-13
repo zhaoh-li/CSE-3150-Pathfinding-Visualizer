@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <queue>
 
 namespace pf {
 
@@ -32,7 +34,13 @@ void App::run() {
     rlImGuiSetup(true);                            // true = ImGui's dark theme
 
     ui_.setBrushSection([this] { editor_.drawBrushControls(brush_); });
-    generator_ = std::make_unique<RandomWallGenerator>();
+    generators_.push_back(std::make_unique<RandomWallGenerator>());
+    generators_.push_back(std::make_unique<CaveGenerator>());
+    generators_.push_back(std::make_unique<MazeGenerator>());
+    std::vector<std::string> mapTypes;
+    for (const auto& g : generators_) mapTypes.push_back(g->name());
+    ui_.setMapTypes(mapTypes);
+    generator_ = generators_.front().get();
     newGridMap();
     restartSearch();
 
@@ -47,14 +55,54 @@ void App::run() {
 }
 
 void App::newGridMap() {
+    for (const auto& g : generators_)
+        if (g->name() == settings_.mapType) generator_ = g.get();
     map_ = generator_->generate(kMapCols, kMapRows, seed_++);
-    // Week 1: start and goal are the fixed inside corners, always open
+    // Start and goal go in the inside corners. If a corner is cut off from the largest open
+    // area (common in caves), it moves to the nearest cell that is connected.
     map_.set(1, 1, Terrain::Grass);
     map_.set(kMapCols - 2, kMapRows - 2, Terrain::Grass);
     graph_ = map_.toGraph();
-    start_ = graph_.id(1, 1);
-    goal_ = graph_.id(kMapCols - 2, kMapRows - 2);
+    start_ = connectedCellNear(1, 1);
+    goal_ = connectedCellNear(kMapCols - 2, kMapRows - 2);
     stops_.clear();
+}
+
+NodeId App::connectedCellNear(int x, int y) const {
+    // Label every open cell with the open area it belongs to (a search from each unlabelled cell)
+    const int n = graph_.nodeCount();
+    std::vector<int> area(n, -1);
+    std::vector<int> areaSize;
+    for (NodeId s = 0; s < n; ++s) {
+        auto [sx, sy] = graph_.cell(s);
+        if (area[s] != -1 || map_.at(sx, sy) == Terrain::Wall) continue;
+        const int id = static_cast<int>(areaSize.size());
+        areaSize.push_back(0);
+        std::queue<NodeId> q;
+        q.push(s);
+        area[s] = id;
+        while (!q.empty()) {
+            const NodeId cur = q.front();
+            q.pop();
+            ++areaSize[id];
+            for (const Edge& e : graph_.neighbors(cur))
+                if (area[e.to] == -1) { area[e.to] = id; q.push(e.to); }
+        }
+    }
+    if (areaSize.empty()) return graph_.id(x, y);  // no open cell at all
+    const int largest = static_cast<int>(std::max_element(areaSize.begin(), areaSize.end()) - areaSize.begin());
+
+    const NodeId here = graph_.id(x, y);
+    if (area[here] == largest) return here;        // the usual case: the corner is already connected
+    NodeId best = here;
+    int bestDist = std::numeric_limits<int>::max();
+    for (NodeId id = 0; id < n; ++id) {
+        if (area[id] != largest) continue;
+        auto [cx, cy] = graph_.cell(id);
+        const int d = (cx - x) * (cx - x) + (cy - y) * (cy - y);
+        if (d < bestDist) { bestDist = d; best = id; }
+    }
+    return best;
 }
 
 void App::restartSearch() {

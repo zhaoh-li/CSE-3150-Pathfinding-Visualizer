@@ -21,6 +21,7 @@ public:
         bool  newMap = false, reset = false, playing = false, stepOnce = false;   // W1
         MouseTool tool = MouseTool::Start;                         // W2
         bool  clearStops = false;                                  // W2  one-frame button
+        std::string mapType = "Random Walls";                      // W2  a generator's name()
     };
     Settings draw(const RunStats& stats,
                   const std::vector<std::string>& algorithmNames);   // W1
@@ -29,10 +30,12 @@ public:
     void setStatus(SearchStatus status) { status_ = status; }                    // set each frame before draw()
     // Extra controls drawn under the Paint tool (D's brush controls), set once by the app
     void setBrushSection(std::function<void()> section) { brushSection_ = std::move(section); }
+    void setMapTypes(std::vector<std::string> names) { mapTypes_ = std::move(names); }   // set once
 private:
     Settings settings_;      // what persists between frames; the one-frame flags are cleared each frame
     SearchStatus status_ = SearchStatus::Ready;
     std::function<void()> brushSection_;
+    std::vector<std::string> mapTypes_;
 };
 
 }

@@ -30,10 +30,12 @@ private:
     std::optional<std::pair<int, int>> cellUnderMouse() const;   // W2  the cell under the mouse, if on the map
     std::optional<NodeId> openCellUnderMouse() const;   // W2  the same, only if it's not a wall
     void paintStroke(std::pair<int, int> to);      // W2  paints from the last drag position to `to`
+    NodeId connectedCellNear(int x, int y) const;  // W2  the open cell nearest (x, y) in the largest open area
 
     Map map_;                                      // W1
     GridGraph graph_{0, 0};                        // W1
-    std::unique_ptr<MapGenerator> generator_;      // W1
+    std::vector<std::unique_ptr<MapGenerator>> generators_;   // W2  Random walls, Cave, Maze
+    MapGenerator* generator_ = nullptr;            // W1  the chosen one (W2: picked by name)
     Renderer renderer_;                            // W1
     UI ui_;                                        // W1
     UI::Settings settings_;                        // W1  the panel's choices from the last frame
@@ -45,8 +47,7 @@ private:
     std::unique_ptr<Pathfinder> pf_;               // W1
     bool searchDone_ = false;                      // W1  step() returned false
     float stepBudget_ = 0.0f;                      // W1  steps owed at the chosen speed (time accumulator)
-    unsigned seed_ = 2;                            // W1  each new map uses the next seed (seed 1 walls
-                                                   //     off the goal, a poor first map)
+    unsigned seed_ = 2;                            // W1  each new map uses the next seed
 };
 
 }

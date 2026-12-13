@@ -52,6 +52,18 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
                        ImGuiSliderFlags_Logarithmic);
 
     ImGui::SeparatorText("Map");
+    if (ImGui::BeginCombo("##maptype", settings_.mapType.c_str())) {
+        for (const std::string& name : mapTypes_) {
+            const bool selected = (name == settings_.mapType);
+            if (ImGui::Selectable(name.c_str(), selected) && !selected) {
+                settings_.mapType = name;
+                settings_.newMap = true;                 // a different type means a new map straight away
+            }
+            if (selected) ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::SameLine();
     if (ImGui::Button("New map", ImVec2(-1, 0))) settings_.newMap = true;
 
     ImGui::SeparatorText("Mouse");
