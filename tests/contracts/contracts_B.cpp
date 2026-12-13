@@ -5,8 +5,11 @@
 #include "problems/Problem.h"
 #include "problems/Tour.h"
 
+#include <algorithm>
 #include <cassert>
 #include <memory>
+#include <string>
+#include <vector>
 
 namespace pf {
 void contractsB() {
@@ -28,5 +31,16 @@ void contractsB() {
     ProblemResult t = tour.solve(g);
     assert(!t.legs.empty() && t.legs.front().front() == 0 && t.legs.back().back() == 0);
     assert(t.totalCost == 6);                                // 0-1-2 costs 3, and back again
+
+    // W3: every name in problemFactory() can be created and reports that name; names are sorted
+    {
+        const std::vector<std::string> names = problemFactory().names();
+        assert(!names.empty() && std::is_sorted(names.begin(), names.end()));
+        for (const std::string& name : names) {
+            std::unique_ptr<Problem> made = problemFactory().create(name);
+            assert(made && made->name() == name);
+        }
+        assert(problemFactory().create("No such mode") == nullptr);
+    }
 }
 }

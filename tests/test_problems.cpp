@@ -6,6 +6,7 @@
 #include <cassert>
 #include <iostream>
 #include <memory>
+#include <string>
 #include <vector>
 
 using namespace pf;
@@ -141,6 +142,17 @@ static void testTourEdgeCases() {
     assert(tour.solve(g).legs.empty());
 }
 
+// The factory: every name can be created and reports that same name; names are sorted
+static void testProblemFactory() {
+    const std::vector<std::string> names = problemFactory().names();
+    assert((names == std::vector<std::string>{"Tour (exact)", "Waypoints"}));
+    for (const std::string& name : names) {
+        std::unique_ptr<Problem> p = problemFactory().create(name);
+        assert(p && p->name() == name);
+    }
+    assert(problemFactory().create("Nope") == nullptr);
+}
+
 int main() {
     Graph g;
 
@@ -206,6 +218,7 @@ int main() {
     testTourOneWay();
     testTourReturnMatters();
     testTourEdgeCases();
+    testProblemFactory();
 
     std::cout << "test_problems: all passed\n";
 

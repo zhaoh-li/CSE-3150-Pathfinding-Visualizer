@@ -1,5 +1,6 @@
 #pragma once
 #include "core/Algorithm.h"
+#include "core/Factory.h"     // W3
 #include <memory>
 #include <string>
 #include <vector>
@@ -36,5 +37,9 @@ public:
 private:
     ProblemResult route(const Graph& g);                          // W2  the solve itself; solve() times it
 };
+
+// Every mode by name, for C's menu. Built once, the first time it's used.          // W3
+// Names come out sorted; create() gives a fresh problem with no stops and no pathfinder.
+const Factory<Problem>& problemFactory();
 
 }
