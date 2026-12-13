@@ -57,5 +57,25 @@ void contractsA() {
         assert(findPath(*pf, g, -1, 2).empty());             // invalid start: empty, no crash
         assert(findPath(*pf, g, 0, -1).empty());             // invalid goal: empty, no crash
     }
+
+    // W2: A* with weight 0 gives the same cost and expansions as Dijkstra
+    {
+        GridGraph grid(6, 5);                                // open grid, costs 1, 2 or 3 to enter
+        auto cost = [](int x, int y) { return Cost(1 + (x * 2 + y) % 3); };
+        for (int y = 0; y < 5; ++y)
+            for (int x = 0; x < 6; ++x) {
+                if (x > 0) grid.addEdge(grid.id(x - 1, y), grid.id(x, y), cost(x, y));
+                if (x < 5) grid.addEdge(grid.id(x + 1, y), grid.id(x, y), cost(x, y));
+                if (y > 0) grid.addEdge(grid.id(x, y - 1), grid.id(x, y), cost(x, y));
+                if (y < 4) grid.addEdge(grid.id(x, y + 1), grid.id(x, y), cost(x, y));
+            }
+        std::unique_ptr<Pathfinder> dijkstra = PathfinderFactory::create("Dijkstra");
+        std::unique_ptr<Pathfinder> astar = PathfinderFactory::create("A*");
+        astar->setWeight(0);
+        findPath(*dijkstra, grid, grid.id(0, 2), grid.id(4, 3));
+        findPath(*astar, grid, grid.id(0, 2), grid.id(4, 3));
+        assert(astar->stats().pathCost == dijkstra->stats().pathCost);
+        assert(astar->stats().nodesExpanded == dijkstra->stats().nodesExpanded);
+    }
 }
 }

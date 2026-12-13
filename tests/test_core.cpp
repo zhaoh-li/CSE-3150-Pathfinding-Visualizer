@@ -1,9 +1,14 @@
 #include "core/Algorithm.h"
 #include "core/FindPath.h"
+#include "core/Timer.h"
+#include "gen/Generator.h"
 #include <cassert>
+#include <chrono>
 #include <iostream>
 #include <memory>
+#include <random>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -149,10 +154,178 @@ static void testDijkstraEdgeCases() {
     assert((findPath(dijkstra, g, 0, 1) == Path{0, 1}));   // start() again resets everything
 }
 
+// A 5 x 1 corridor beside a dead end: 2 is the start, 4 the goal, all costs 1.
+// By hand: A* expands 2, 3, 4. Dijkstra also expands 1, which is as close as 3 but the wrong way.
+static void testAStarHeadsForGoal() {
+    GridGraph g(5, 1);
+    for (int x = 0; x < 4; ++x) g.addTwoWayEdge(g.id(x, 0), g.id(x + 1, 0), 1);
+
+    AStar astar;
+    assert((findPath(astar, g, 2, 4) == Path{2, 3, 4}));
+    assert(astar.stats().pathCost == 2);
+    assert(astar.stats().nodesExpanded == 3);
+
+    Dijkstra dijkstra;
+    findPath(dijkstra, g, 2, 4);
+    assert(dijkstra.stats().nodesExpanded > astar.stats().nodesExpanded);
+
+    astar.setWeight(0);                                  // weight 0 behaves like Dijkstra
+    findPath(astar, g, 2, 4);
+    assert(astar.stats().nodesExpanded == dijkstra.stats().nodesExpanded);
+}
+
+// step() must not return true when only outdated queue entries are left.
+// Node 1 is queued at cost 5, then at cost 2. After 0, 2 and 1 nothing is left to expand.
+static void testNoEmptyLastStep() {
+    Graph g;
+    for (int i = 0; i < 4; ++i) g.addNode();
+    g.addEdge(0, 1, 5);
+    g.addEdge(0, 2, 1);
+    g.addEdge(2, 1, 1);                                  // node 3 is unreachable
+
+    Dijkstra dijkstra;
+    dijkstra.start(g, 0, 3);
+    assert(dijkstra.step());                             // expands 0
+    assert(dijkstra.step());                             // expands 2
+    assert(!dijkstra.step());                            // expands 1: that was the last one
+    assert(dijkstra.stats().nodesExpanded == 3);
+}
+
+// 0 connects to 1, 2 and 3; 2 connects to 1; 1 connects to 4 (the goal). One-way.
+// By hand: DFS pushes 1, 2, 3 and takes the newest first. 3 is a dead end, then 2 leads to 1,
+// then 4. So 1 is reached through 2, although 0 saw it first, and is expanded only once.
+static void testDfsGoesDeep() {
+    Graph g;
+    for (int i = 0; i < 5; ++i) g.addNode();
+    g.addEdge(0, 1, 1);
+    g.addEdge(0, 2, 1);
+    g.addEdge(0, 3, 1);
+    g.addEdge(2, 1, 1);
+    g.addEdge(1, 4, 1);
+
+    DFS dfs;
+    assert((findPath(dfs, g, 0, 4) == Path{0, 2, 1, 4}));
+    assert(dfs.stats().pathCost == 3);
+    assert(dfs.stats().nodesExpanded == 5);              // 0, 3, 2, 1, 4
+}
+
+// A 3 x 2 grid with water (cost 5) in the top middle; start top left, goal top right.
+// By hand: straight through the water costs 5 + 1 = 6; around the bottom costs 4.
+// Greedy goes straight anyway, A* goes around.
+static void testGreedyIgnoresCost() {
+    GridGraph g(3, 2);
+    auto link = [&](int x1, int y1, int x2, int y2) {
+        auto cost = [](int x, int y) { return Cost(x == 1 && y == 0 ? 5 : 1); };
+        g.addEdge(g.id(x1, y1), g.id(x2, y2), cost(x2, y2));
+        g.addEdge(g.id(x2, y2), g.id(x1, y1), cost(x1, y1));
+    };
+    link(0, 0, 1, 0);
+    link(1, 0, 2, 0);
+    link(0, 1, 1, 1);
+    link(1, 1, 2, 1);
+    for (int x = 0; x < 3; ++x) link(x, 0, x, 1);
+
+    GreedyBestFirst greedy;
+    assert((findPath(greedy, g, g.id(0, 0), g.id(2, 0)) == Path{0, 1, 2}));
+    assert(greedy.stats().pathCost == 6);
+
+    AStar astar;
+    assert((findPath(astar, g, g.id(0, 0), g.id(2, 0)) == Path{0, 3, 4, 5, 2}));
+    assert(astar.stats().pathCost == 4);
+}
+
+// Only the time inside start() and step() counts, not the pauses in between
+static void testTiming() {
+    using namespace std::chrono_literals;
+    assert(timeIt([] { std::this_thread::sleep_for(2ms); }) >= 2000);
+
+    GridGraph g(5, 1);
+    for (int x = 0; x < 4; ++x) g.addTwoWayEdge(g.id(x, 0), g.id(x + 1, 0), 1);
+    for (const std::string& name : PathfinderFactory::names()) {
+        std::unique_ptr<Pathfinder> pf = PathfinderFactory::create(name);
+        const double wall = timeIt([&] {
+            pf->start(g, 0, 4);
+            do std::this_thread::sleep_for(5ms); while (pf->step());
+        });
+        const double searching = pf->stats().micros;
+        assert(searching > 0);
+        assert(wall - searching >= 5000);                // at least one 5 ms pause was left out
+
+        assert(!pf->step());
+        assert(pf->stats().micros == searching);         // calls after finishing add nothing
+    }
+}
+
+// Every expanded node ends up Visited or Path, so a node expanded twice would make
+// nodesExpanded larger than the number of such nodes
+static bool expandedEachNodeOnce(const Pathfinder& pf, const Graph& g) {
+    int done = 0;
+    for (NodeId id = 0; id < g.nodeCount(); ++id)
+        if (pf.state(id) == NodeState::Visited || pf.state(id) == NodeState::Path) ++done;
+    return done == pf.stats().nodesExpanded;
+}
+
+// 20 seeded random-wall maps with mud and water scattered on them, so cost and steps differ
+static void testSeededMaps() {
+    const int w = 40, h = 30;
+    int withRoute = 0, bfsCostlier = 0, aStarFewer = 0;
+
+    for (unsigned seed = 1; seed <= 20; ++seed) {
+        Map map = RandomWallGenerator().generate(w, h, seed);
+        std::mt19937 rng(seed);
+        for (int y = 1; y < h - 1; ++y)
+            for (int x = 1; x < w - 1; ++x) {
+                if (map.at(x, y) == Terrain::Wall) continue;
+                const unsigned roll = rng() % 10;        // 30% mud, 20% water, the rest grass
+                if (roll < 3) map.set(x, y, Terrain::Mud);
+                else if (roll < 5) map.set(x, y, Terrain::Water);
+            }
+        map.set(1, 1, Terrain::Grass);
+        map.set(w - 2, h - 2, Terrain::Grass);
+        const GridGraph g = map.toGraph();
+        const NodeId start = g.id(1, 1), goal = g.id(w - 2, h - 2);
+
+        Dijkstra dijkstra;
+        const bool route = !findPath(dijkstra, g, start, goal).empty();
+        const Cost best = dijkstra.stats().pathCost;
+        const int expanded = dijkstra.stats().nodesExpanded;
+
+        // All five agree on whether a route exists, none beats Dijkstra, none expands a node twice
+        for (const std::string& name : PathfinderFactory::names()) {
+            std::unique_ptr<Pathfinder> pf = PathfinderFactory::create(name);
+            assert(findPath(*pf, g, start, goal).empty() == !route);
+            assert(pf->stats().pathCost >= best);
+            assert(expandedEachNodeOnce(*pf, g));
+            if (name == "BFS" && pf->stats().pathCost > best) ++bfsCostlier;
+        }
+
+        AStar astar;                                     // weight 1: cheapest route, no extra work
+        findPath(astar, g, start, goal);
+        assert(astar.stats().pathCost == best);
+        assert(astar.stats().nodesExpanded <= expanded);
+        if (astar.stats().nodesExpanded < expanded) ++aStarFewer;
+
+        astar.setWeight(0);                              // weight 0: exactly Dijkstra
+        assert(findPath(astar, g, start, goal) == dijkstra.path());
+        assert(astar.stats().pathCost == best && astar.stats().nodesExpanded == expanded);
+
+        astar.setWeight(3);                              // above 1: may cost more, never less
+        findPath(astar, g, start, goal);
+        assert(astar.stats().pathCost >= best);
+
+        if (route) ++withRoute;
+    }
+
+    // Make sure the maps really put the checks to work
+    std::cout << "20 maps: " << withRoute << " with a route; BFS cost more than Dijkstra on " << bfsCostlier
+              << "; A* expanded fewer nodes on " << aStarFewer << "\n";
+    assert(withRoute >= 10 && bfsCostlier >= 10 && aStarFewer >= 10);
+}
+
 // Every name in names() can be created; an unknown name gives nullptr
 static void testFactory() {
     std::vector<std::string> names = PathfinderFactory::names();
-    assert((names == std::vector<std::string>{"BFS", "Dijkstra"}));
+    assert((names == std::vector<std::string>{"A*", "BFS", "DFS", "Dijkstra", "Greedy"}));
     for (const std::string& name : names) {
         std::unique_ptr<Pathfinder> pf = PathfinderFactory::create(name);
         assert(pf && pf->name() == name);
@@ -170,6 +343,12 @@ int main() {
     testBfsVsDijkstra();
     testDijkstraSkipsOldEntries();
     testDijkstraEdgeCases();
+    testAStarHeadsForGoal();
+    testNoEmptyLastStep();
+    testDfsGoesDeep();
+    testGreedyIgnoresCost();
+    testTiming();
+    testSeededMaps();
     testFactory();
     std::cout << "test_core: all passed\n";
 }

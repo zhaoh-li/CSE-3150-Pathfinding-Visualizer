@@ -1,6 +1,8 @@
 #include "Algorithm.h"
+#include "Timer.h"
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <limits>
 
 namespace pf {
@@ -55,6 +57,7 @@ void Pathfinder::buildPath() {
 std::string BFS::name() const { return "BFS"; }
 
 void BFS::start(const Graph& g, NodeId start, NodeId goal) {
+    ScopedTimer timer(stats_.micros);
     reset(g, start, goal);
     frontier_ = std::queue<NodeId>();            // clear leftovers from an earlier run
 
@@ -71,6 +74,7 @@ void BFS::start(const Graph& g, NodeId start, NodeId goal) {
 
 bool BFS::step() {
     if (finished_) return false;
+    ScopedTimer timer(stats_.micros);
     if (frontier_.empty()) { finished_ = true; return false; }
 
     NodeId current = frontier_.front();
@@ -98,11 +102,66 @@ bool BFS::step() {
     return !finished_;
 }
 
+// ---- DFS ----
+
+std::string DFS::name() const { return "DFS"; }
+
+void DFS::start(const Graph& g, NodeId start, NodeId goal) {
+    ScopedTimer timer(stats_.micros);
+    reset(g, start, goal);
+    frontier_ = std::stack<NodeId>();            // clear leftovers from an earlier run
+
+    if (!validEndpoints()) { finished_ = true; return; }
+    if (start == goal) {
+        path_ = {start};
+        finished_ = true;
+        states_[start] = NodeState::Path;
+        return;
+    }
+    states_[start] = NodeState::Frontier;
+    frontier_.push(start);
+}
+
+bool DFS::step() {
+    if (finished_) return false;
+    ScopedTimer timer(stats_.micros);
+
+    NodeId current = frontier_.top();            // never an old entry: see dropOldEntries()
+    frontier_.pop();
+    states_[current] = NodeState::Visited;
+    ++stats_.nodesExpanded;
+
+    // Stop when the goal is taken off the frontier, not when it is first seen.
+    if (current == goal_) {
+        buildPath();
+        finished_ = true;
+        return false;
+    }
+
+    // A waiting node is pushed again when it's reached from deeper down, so the search really
+    // follows one branch to its end. Its parent changes to match, because the newest entry
+    // is the one that comes off the stack first.
+    for (const Edge& e : graph_->neighbors(current)) {
+        if (states_[e.to] == NodeState::Visited) continue;
+        states_[e.to] = NodeState::Frontier;
+        parent_[e.to] = current;
+        frontier_.push(e.to);
+    }
+    dropOldEntries();
+    if (frontier_.empty()) finished_ = true;     // explored everything, goal unreachable
+    return !finished_;
+}
+
+void DFS::dropOldEntries() {
+    while (!frontier_.empty() && states_[frontier_.top()] == NodeState::Visited) frontier_.pop();
+}
+
 // ---- Dijkstra ----
 
 std::string Dijkstra::name() const { return "Dijkstra"; }
 
 void Dijkstra::start(const Graph& g, NodeId start, NodeId goal) {
+    ScopedTimer timer(stats_.micros);
     reset(g, start, goal);
     frontier_ = decltype(frontier_)();           // clear leftovers from an earlier run
     dist_.assign(g.nodeCount(), std::numeric_limits<Cost>::infinity());
@@ -116,18 +175,14 @@ void Dijkstra::start(const Graph& g, NodeId start, NodeId goal) {
     }
     dist_[start] = 0;
     states_[start] = NodeState::Frontier;
-    frontier_.push({0, start});
+    frontier_.push({priority(start), start});
 }
 
 bool Dijkstra::step() {
     if (finished_) return false;
+    ScopedTimer timer(stats_.micros);
 
-    // Skip queue entries for nodes already Visited: a node can be queued more than
-    // once when a cheaper route to it turns up. These don't count as expansions.
-    while (!frontier_.empty() && states_[frontier_.top().second] == NodeState::Visited) frontier_.pop();
-    if (frontier_.empty()) { finished_ = true; return false; }
-
-    NodeId current = frontier_.top().second;
+    NodeId current = frontier_.top().second;     // never an old entry: see dropOldEntries()
     frontier_.pop();
     states_[current] = NodeState::Visited;
     ++stats_.nodesExpanded;
@@ -146,21 +201,54 @@ bool Dijkstra::step() {
             dist_[e.to] = through;
             parent_[e.to] = current;
             states_[e.to] = NodeState::Frontier;
-            frontier_.push({through, e.to});
+            frontier_.push({priority(e.to), e.to});
         }
     }
+    dropOldEntries();
     if (frontier_.empty()) finished_ = true;     // explored everything, goal unreachable
     return !finished_;
 }
 
+Cost Dijkstra::priority(NodeId id) const { return dist_[id]; }
+
+// A node is queued again when a cheaper route to it turns up, and its old entry stays behind.
+// Dropping old entries here, not at the start of step(), means step() only returns true when
+// there is still a node to expand.
+void Dijkstra::dropOldEntries() {
+    while (!frontier_.empty() && states_[frontier_.top().second] == NodeState::Visited) frontier_.pop();
+}
+
+// ---- A* ----
+
+std::string AStar::name() const { return "A*"; }
+
+void AStar::setWeight(float w) { weight_ = std::max(0.0f, w); }
+
+Cost AStar::priority(NodeId id) const { return dist_[id] + weight_ * heuristic(id); }
+
+Cost AStar::heuristic(NodeId id) const {
+    const Node& a = graph_->node(id);
+    const Node& b = graph_->node(goal_);
+    return std::hypot(a.x - b.x, a.y - b.y);
+}
+
+// ---- Greedy ----
+
+std::string GreedyBestFirst::name() const { return "Greedy"; }
+
+Cost GreedyBestFirst::priority(NodeId id) const { return heuristic(id); }
+
 // ---- Factory ----
 
 std::unique_ptr<Pathfinder> PathfinderFactory::create(const std::string& name) {
+    if (name == "A*") return std::make_unique<AStar>();
     if (name == "BFS") return std::make_unique<BFS>();
+    if (name == "DFS") return std::make_unique<DFS>();
     if (name == "Dijkstra") return std::make_unique<Dijkstra>();
+    if (name == "Greedy") return std::make_unique<GreedyBestFirst>();
     return nullptr;
 }
 
-std::vector<std::string> PathfinderFactory::names() { return {"BFS", "Dijkstra"}; }
+std::vector<std::string> PathfinderFactory::names() { return {"A*", "BFS", "DFS", "Dijkstra", "Greedy"}; }
 
 }

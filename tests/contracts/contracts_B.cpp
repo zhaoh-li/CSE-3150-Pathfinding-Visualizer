@@ -3,6 +3,7 @@
 #include "Contracts.h"
 #include "core/Algorithm.h"
 #include "problems/Problem.h"
+#include "problems/Tour.h"
 
 #include <cassert>
 #include <memory>
@@ -19,5 +20,13 @@ void contractsB() {
     p.setStops({0, 1, 2});
     ProblemResult r = p.solve(g);
     assert(r.legs.size() == 2 && r.totalCost == 3);
+
+    // W2: a tour's last leg returns to the start, and its total is the sum of its legs
+    TourProblem tour(TourProblem::Method::BruteForce);
+    tour.setPathfinder(std::make_unique<Dijkstra>());
+    tour.setStops({0, 2, 1});
+    ProblemResult t = tour.solve(g);
+    assert(!t.legs.empty() && t.legs.front().front() == 0 && t.legs.back().back() == 0);
+    assert(t.totalCost == 6);                                // 0-1-2 costs 3, and back again
 }
 }

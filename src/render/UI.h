@@ -1,9 +1,13 @@
 #pragma once
 #include "core/RunStats.h"
+#include <functional>
 #include <string>
 #include <vector>
 
 namespace pf {
+
+// What the left mouse button does on the map
+enum class MouseTool { Start, Goal, Paint };                          // W2
 
 // What the status line shows
 enum class SearchStatus { Ready, Running, Paused, Found, NoRoute };   // W1
@@ -14,16 +18,29 @@ public:
     struct Settings {
         std::string algorithm = "Dijkstra";                        // W1  falls back to names()[0] if missing
         float speed  = 30.0f;                                      // W1  steps per second
+        float weight = 1.0f;                                       // W2  A*'s weight, kept when the algorithm changes
         bool  newMap = false, reset = false, playing = false, stepOnce = false;   // W1
+        MouseTool tool = MouseTool::Start;                         // W2
+        bool  clearStops = false;                                  // W2  one-frame button
+        std::string mapType = "Random Walls";                      // W2  a generator's name()
+        std::string mode = "Shortest path";                        // W2  "Shortest path" or "Waypoints"
+        bool  solve = false;                                       // W2  one-frame: Solve in a problem mode
     };
+    // stats.nodesExpanded < 0 shows as "-" (problem modes don't report it)
     Settings draw(const RunStats& stats,
-                  const std::vector<std::string>& algorithmNames);   // W1
+                  const std::vector<std::string>& algorithmNames,    // W1
+                  const std::vector<std::string>& modeNames);        // W2  W3: + problemFactory().names()
     void setPlaying(bool playing) { settings_.playing = playing; }         // the app pauses when a search ends
     void setAlgorithm(const std::string& name) { settings_.algorithm = name; }   // shows the fallback, if used
     void setStatus(SearchStatus status) { status_ = status; }                    // set each frame before draw()
+    // Extra controls drawn under the Paint tool (D's brush controls), set once by the app
+    void setBrushSection(std::function<void()> section) { brushSection_ = std::move(section); }
+    void setMapTypes(std::vector<std::string> names) { mapTypes_ = std::move(names); }   // set once
 private:
     Settings settings_;      // what persists between frames; the one-frame flags are cleared each frame
     SearchStatus status_ = SearchStatus::Ready;
+    std::function<void()> brushSection_;
+    std::vector<std::string> mapTypes_;
 };
 
 }

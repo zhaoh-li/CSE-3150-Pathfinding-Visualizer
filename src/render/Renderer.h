@@ -2,7 +2,9 @@
 #include "core/Algorithm.h"
 #include "core/Graph.h"
 #include "gen/Map.h"
+#include "problems/Problem.h"
 #include "raylib.h"
+#include <vector>
 
 namespace pf {
 
@@ -12,6 +14,10 @@ public:
     void drawMap(const Map& m);                                          // W1  terrain colors
     void drawSearch(const Graph& g, const Pathfinder& pf);               // W1  a color per NodeState
     void drawMarkers(const GridGraph& g, NodeId start, NodeId goal);     // W1  start / goal squares
+    void drawStops(const GridGraph& g, const std::vector<NodeId>& stops);   // W2  numbered circles
+    Vector2 screenToWorld(Vector2 mouse) const;                          // W2  for clicks
+    void drawPath(const Graph& g, const Path& p);                        // W2  a line through a finished path
+    void drawResult(const Graph& g, const ProblemResult& r);             // W2  waypoint legs, one color each
     void updateCamera();                                                 // W1  pan + zoom (call only when
                                                                          //     the mouse is over the map)
     void beginWorld();                                                   // W1  start drawing in map space:

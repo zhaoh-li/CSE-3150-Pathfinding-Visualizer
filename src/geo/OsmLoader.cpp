@@ -1,5 +1,6 @@
 #include "OsmLoader.h"
 #include <algorithm>
+#include <unordered_map>
 #include <unordered_set>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -124,6 +125,24 @@ std::optional<OsmData> OsmLoader::parse(const std::string& path) {
     } catch (const nlohmann::json::exception&) {
         return std::nullopt;
     }
+}
+
+std::optional<RoadMap> OsmLoader::load(const std::string& path) {
+    std::optional<OsmData> data = parse(path);
+    if (!data) return std::nullopt;
+
+    std::unordered_map<long long, LatLon> position;
+    for (const OsmPoint& p : data->points) position[p.osmId] = p.pos;
+
+    RoadGraphBuilder builder;
+    for (const OsmRoad& road : data->roads) {
+        std::vector<OsmPoint> points;
+        for (long long id : road.pointIds) points.push_back({id, position.at(id)});  // parse() checked they exist
+        builder.addRoad(points);
+    }
+    RoadMap map = builder.build();
+    if (map.graph.nodeCount() == 0) return std::nullopt;
+    return map;
 }
 
 }

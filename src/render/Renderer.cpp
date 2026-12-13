@@ -4,6 +4,7 @@
 #include "Layout.h"
 #include "raymath.h"
 #include <algorithm>
+#include <string>
 
 namespace pf {
 
@@ -66,6 +67,48 @@ void Renderer::drawMarkers(const GridGraph& g, NodeId start, NodeId goal) {
     mark(start, kStart);
     mark(goal, kGoal);
 }
+
+void Renderer::drawStops(const GridGraph& g, const std::vector<NodeId>& stops) {
+    // A white circle per stop with its number (1, 2, ...) in visiting order
+    const float radius = cellSize_ * 0.45f;
+    const int fontSize = static_cast<int>(cellSize_ * 0.7f);
+    for (std::size_t i = 0; i < stops.size(); ++i) {
+        if (stops[i] < 0 || stops[i] >= g.nodeCount()) continue;
+        auto [x, y] = g.cell(stops[i]);
+        const Vector2 centre{(x + 0.5f) * cellSize_, (y + 0.5f) * cellSize_};
+        DrawCircleV(centre, radius, kStop);
+        const std::string label = std::to_string(i + 1);
+        const int w = MeasureText(label.c_str(), fontSize);
+        DrawText(label.c_str(), static_cast<int>(centre.x) - w / 2, static_cast<int>(centre.y) - fontSize / 2,
+                 fontSize, kStopText);
+    }
+}
+
+namespace {
+// A thick line through the centres of a path's nodes (grid nodes sit at x, y = their cell)
+void drawLine(const Graph& g, const Path& p, float cellSize, float thickness, Color c) {
+    auto centre = [&](NodeId id) {
+        const Node& n = g.node(id);
+        return Vector2{(n.x + 0.5f) * cellSize, (n.y + 0.5f) * cellSize};
+    };
+    for (std::size_t i = 1; i < p.size(); ++i) {
+        DrawLineEx(centre(p[i - 1]), centre(p[i]), thickness, c);
+        DrawCircleV(centre(p[i]), thickness / 2, c);     // rounds the corners
+    }
+}
+}  // namespace
+
+void Renderer::drawPath(const Graph& g, const Path& p) {
+    drawLine(g, p, cellSize_, cellSize_ * 0.2f, kRouteLine);
+}
+
+void Renderer::drawResult(const Graph& g, const ProblemResult& r) {
+    const std::size_t colors = sizeof(kLegColors) / sizeof(kLegColors[0]);
+    for (std::size_t i = 0; i < r.legs.size(); ++i)
+        drawLine(g, r.legs[i], cellSize_, cellSize_ * 0.3f, kLegColors[i % colors]);
+}
+
+Vector2 Renderer::screenToWorld(Vector2 mouse) const { return GetScreenToWorld2D(mouse, camera_); }
 
 void Renderer::updateCamera() {
     // Zoom with the wheel, toward the cursor: the world point under the cursor stays put

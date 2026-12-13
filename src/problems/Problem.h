@@ -10,6 +10,9 @@ namespace pf {
 struct ProblemResult {
     std::vector<Path> legs;                            // W1  one path per leg, in visiting order
     Cost   totalCost = 0;                              // W1
+    double micros = 0;                                 // W2  the whole solve, every search included
+    std::vector<NodeId> stopOrder;                     // W2  stops in visiting order, start first,
+                                                       //     the return to the start not repeated
 };
 
 // Base class for every mode. Modes solve all at once; only C's plain shortest path animates.
@@ -30,6 +33,8 @@ class WaypointProblem : public Problem {                          // W1
 public:
     std::string name() const override;
     ProblemResult solve(const Graph& g) override;
+private:
+    ProblemResult route(const Graph& g);                          // W2  the solve itself; solve() times it
 };
 
 }
