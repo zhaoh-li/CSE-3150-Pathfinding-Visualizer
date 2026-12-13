@@ -90,5 +90,31 @@ void contractsA() {
         assert(f.create("BFS")->name() == "BFS");
         assert((f.names() == std::vector<std::string>{"BFS", "Dijkstra"}));
     }
+
+    // W3: a blocked edge leaves neighbors() but shows in blockedEdges(); blocking twice or a
+    // missing edge does nothing; unblocking brings back the old route cost
+    {
+        Graph g;
+        for (int i = 0; i < 3; ++i) g.addNode();
+        g.addTwoWayEdge(0, 1, 1);
+        g.addTwoWayEdge(1, 2, 1);
+        g.addTwoWayEdge(0, 2, 5);
+        std::unique_ptr<Pathfinder> pf = PathfinderFactory::create("Dijkstra");
+        findPath(*pf, g, 0, 2);
+        const Cost before = pf->stats().pathCost;
+
+        g.setEdgeBlocked(1, 2, true);
+        g.setEdgeBlocked(1, 2, true);
+        g.setEdgeBlocked(2, 2, true);
+        assert(g.isEdgeBlocked(1, 2) && !g.isEdgeBlocked(2, 1) && !g.isEdgeBlocked(2, 2));
+        assert(g.blockedEdges().size() == 1);
+        for (const Edge& e : g.neighbors(1)) assert(e.to != 2);
+        findPath(*pf, g, 0, 2);
+        assert(pf->stats().pathCost == 5);
+
+        g.setEdgeBlocked(1, 2, false);
+        findPath(*pf, g, 0, 2);
+        assert(pf->stats().pathCost == before && g.blockedEdges().empty());
+    }
 }
 }

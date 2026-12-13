@@ -348,6 +348,40 @@ static void testFactoryTemplate() {
     assert(f.create("bfs") == nullptr);                           // names are case-sensitive
 }
 
+// Blocking: one direction only, twice does nothing, missing edges are ignored, the search
+// goes around a blocked edge, and unblocking brings back the old route cost
+static void testBlocking() {
+    // 0 -1- 1 -1- 2 (cheap way), and 0 -5- 2 (direct, expensive), all two-way
+    Graph g;
+    for (int i = 0; i < 3; ++i) g.addNode();
+    g.addTwoWayEdge(0, 1, 1);
+    g.addTwoWayEdge(1, 2, 1);
+    g.addTwoWayEdge(0, 2, 5);
+
+    g.setEdgeBlocked(0, 1, true);
+    assert(g.isEdgeBlocked(0, 1) && !g.isEdgeBlocked(1, 0));   // the other direction stays open
+    assert(g.neighbors(0).size() == 1 && g.neighbors(0)[0].to == 2);
+    assert(g.neighbors(1).size() == 2);
+
+    g.setEdgeBlocked(0, 1, true);                               // twice: still one entry
+    assert(g.blockedEdges().size() == 1);
+    assert(g.blockedEdges()[0].first == 0 && g.blockedEdges()[0].second.to == 1);
+    assert(g.blockedEdges()[0].second.weight == 1);            // weight kept
+
+    g.setEdgeBlocked(1, 1, true);                               // edges that don't exist: ignored
+    g.setEdgeBlocked(2, 1, false);                              // unblocking an open edge: ignored
+    assert(g.blockedEdges().size() == 1 && g.neighbors(2).size() == 2);
+    assert(!g.isEdgeBlocked(1, 1));
+
+    Dijkstra d;
+    assert(findPath(d, g, 0, 2) == (Path{0, 2}) && d.stats().pathCost == 5);   // goes around the block
+    g.setEdgeBlocked(0, 1, false);
+    assert(g.blockedEdges().empty() && !g.isEdgeBlocked(0, 1));
+    assert(g.neighbors(0).back().to == 1);                      // it comes back at the end of the list
+    findPath(d, g, 0, 2);
+    assert(d.stats().pathCost == 2);                            // compare cost, not nodes (ties may differ)
+}
+
 int main() {
     testStraightLine();
     testUnreachable();
@@ -366,5 +400,6 @@ int main() {
     testSeededMaps();
     testFactory();
     testFactoryTemplate();
+    testBlocking();
     std::cout << "test_core: all passed\n";
 }
