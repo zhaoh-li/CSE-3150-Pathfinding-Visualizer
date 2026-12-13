@@ -188,9 +188,15 @@ void Renderer::drawPath(const Graph& g, const Path& p) {
 void Renderer::drawResult(const Graph& g, const ProblemResult& r) {
     for (const auto& [a, b] : r.treeEdges)                // MST: a thin line per tree edge
         DrawLineEx(pointOf(g, a), pointOf(g, b), width(0.15f, 2.0f), kTreeEdge);
+    // Nested widths: the first leg is the widest and each later one narrower, drawn on top, so where
+    // legs share a road every one of them still shows as a stripe. The widest is 3x the last.
     const std::size_t colors = sizeof(kLegColors) / sizeof(kLegColors[0]);
-    for (std::size_t i = 0; i < r.legs.size(); ++i)
-        drawLine(g, r.legs[i], width(0.3f, 4.0f), kLegColors[i % colors]);
+    const std::size_t n = r.legs.size();
+    const float base = width(0.25f, 4.0f);
+    for (std::size_t i = 0; i < n; ++i) {
+        const float scale = n > 1 ? 1.0f + 2.0f * static_cast<float>(n - 1 - i) / static_cast<float>(n - 1) : 1.0f;
+        drawLine(g, r.legs[i], base * scale, kLegColors[i % colors]);
+    }
 }
 
 Vector2 Renderer::screenToWorld(Vector2 mouse) const { return GetScreenToWorld2D(mouse, camera_); }
