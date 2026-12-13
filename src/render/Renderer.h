@@ -2,6 +2,7 @@
 #include "core/Algorithm.h"
 #include "core/Graph.h"
 #include "gen/Map.h"
+#include "geo/RoadGraphBuilder.h"
 #include "problems/Problem.h"
 #include "raylib.h"
 #include <vector>
@@ -16,7 +17,7 @@ public:
     void useGrid();                                                      // W3  grid drawing, camera reset
     void useRoadMap(const Graph& g);                                     // W3  fit this road map, camera reset
     void drawMap(const Map& m);                                          // W1  terrain colors
-    void drawGraph(const Graph& g);                                      // W3  roads, blocked roads in red
+    void drawGraph(const RoadMap& m);                                    // W3  roads over dimmer footpaths, blocked roads in red
     void drawCredit();                                                   // W3  "(c) OpenStreetMap", screen space
     void drawSearch(const Graph& g, const Pathfinder& pf);               // W1  a color per NodeState
     void drawMarkers(const Graph& g, NodeId start, NodeId goal);         // W1  start / goal (-1 = not drawn)

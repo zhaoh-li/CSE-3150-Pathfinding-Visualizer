@@ -78,10 +78,17 @@ float Renderer::width(float gridCells, float roadPixels) const {
     return road_ ? roadPixels / camera_.zoom : gridCells * cellSize_;
 }
 
-void Renderer::drawGraph(const Graph& g) {
-    const float thin = width(0, 1.5f);
-    for (NodeId id = 0; id < g.nodeCount(); ++id)
-        for (const Edge& e : g.neighbors(id)) DrawLineEx(pointOf(g, id), pointOf(g, e.to), thin, kRoad);
+// Footpaths first, thin and dim, then roads on top, so the street layout reads at a glance
+void Renderer::drawGraph(const RoadMap& m) {
+    const Graph& g = m.graph;
+    for (bool foot : {true, false}) {
+        const float thickness = width(0, foot ? 1.0f : 2.0f);
+        const Color color = foot ? kFootpath : kRoad;
+        for (NodeId id = 0; id < g.nodeCount(); ++id)
+            for (const Edge& e : g.neighbors(id))
+                if (m.footpaths.count({id, e.to}) == static_cast<std::size_t>(foot))
+                    DrawLineEx(pointOf(g, id), pointOf(g, e.to), thickness, color);
+    }
     const float thick = width(0, 4.0f);
     for (const auto& [from, e] : g.blockedEdges()) DrawLineEx(pointOf(g, from), pointOf(g, e.to), thick, kBlockedRoad);
 }
@@ -96,8 +103,9 @@ void Renderer::drawCredit() {
 }
 
 void Renderer::drawSearch(const Graph& g, const Pathfinder& pf) {
-    // Grid: a translucent square per cell, so the terrain underneath still shows. Road map: a dot per node.
-    const float size = road_ ? width(0, 4.0f) : cellSize_;
+    // Grid: a translucent square per cell, so the terrain underneath still shows. Road map: a small dot
+    // per node, and none for the path itself, since the outlined route line already shows it.
+    const float size = road_ ? width(0, 3.0f) : cellSize_;
     for (NodeId id = 0; id < g.nodeCount(); ++id) {
         Color c;
         switch (pf.state(id)) {
@@ -107,6 +115,10 @@ void Renderer::drawSearch(const Graph& g, const Pathfinder& pf) {
             default:                  continue;            // unvisited: no overlay
         }
         const Vector2 p = pointOf(g, id);
+        if (road_) {
+            if (pf.state(id) != NodeState::Path) DrawCircleV(p, size / 2, c);
+            continue;
+        }
         DrawRectangleV(Vector2{p.x - size / 2, p.y - size / 2}, Vector2{size, size}, c);
     }
 }

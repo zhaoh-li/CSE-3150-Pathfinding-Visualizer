@@ -404,7 +404,7 @@ void App::draw() {
 
     const Graph& g = activeGraph();
     renderer_.beginWorld();                        // map space, clipped to the map area
-    if (roadMap_) renderer_.drawGraph(roadMap_->graph);
+    if (roadMap_) renderer_.drawGraph(*roadMap_);
     else renderer_.drawMap(map_);
     if (settings_.mode == "Shortest path") {
         if (pf_) renderer_.drawSearch(g, *pf_);

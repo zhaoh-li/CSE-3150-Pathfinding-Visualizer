@@ -157,7 +157,8 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
         legendItem("Water (cost 5)", kWater);
         legendItem("Wall", kWall);
     } else {
-        legendItem("Road or path", kRoad);
+        legendItem("Road", kRoad);
+        legendItem("Footpath", kFootpath);
         legendItem("Blocked road", kBlockedRoad);
     }
     legendItem("Start", kStart);

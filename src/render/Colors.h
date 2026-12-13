@@ -23,6 +23,7 @@ constexpr Color kTreeEdge{255, 255, 255, 200};          // MST edges
 constexpr Color kLineOutline{20, 20, 24, 255};          // dark edge under routes and legs
 // Road maps
 constexpr Color kRoad{170, 170, 180, 255};
+constexpr Color kFootpath{95, 95, 108, 255};            // dimmer and thinner than roads
 constexpr Color kBlockedRoad{230, 40, 40, 255};
 constexpr Color kCreditBackground{0, 0, 0, 150};
 constexpr Color kCreditText{235, 235, 235, 255};
