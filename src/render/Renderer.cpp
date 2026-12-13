@@ -130,12 +130,24 @@ void Renderer::drawMarkers(const Graph& g, NodeId start, NodeId goal) {
 void Renderer::drawStops(const Graph& g, const std::vector<NodeId>& stops) {
     // A white circle per stop with its number (1, 2, ...)
     const float radius = width(0.45f, 9.0f);
-    const int fontSize = std::max(1, static_cast<int>(width(0.7f, 12.0f)));
     for (std::size_t i = 0; i < stops.size(); ++i) {
         if (stops[i] < 0 || stops[i] >= g.nodeCount()) continue;
         const Vector2 centre = pointOf(g, stops[i]);
-        DrawCircleV(centre, radius, kStop);
         const std::string label = std::to_string(i + 1);
+        if (road_) {
+            // Road maps are drawn at well under one pixel per world unit, so DrawText's whole-number
+            // size and position would round the digits bigger than the circle and off its centre.
+            // DrawTextEx takes fractions, so the number stays centred and the same size on screen.
+            DrawCircleV(centre, width(0, 10.5f), kStopText);     // a dark ring, so it shows on any road
+            DrawCircleV(centre, radius, kStop);
+            const float size = width(0, 12.0f), spacing = size / 10;   // DrawText's spacing for the default font
+            const Vector2 text = MeasureTextEx(GetFontDefault(), label.c_str(), size, spacing);
+            DrawTextEx(GetFontDefault(), label.c_str(), Vector2{centre.x - text.x / 2, centre.y - text.y / 2}, size,
+                       spacing, kStopText);
+            continue;
+        }
+        DrawCircleV(centre, radius, kStop);
+        const int fontSize = std::max(1, static_cast<int>(cellSize_ * 0.7f));
         const int w = MeasureText(label.c_str(), fontSize);
         DrawText(label.c_str(), static_cast<int>(centre.x) - w / 2, static_cast<int>(centre.y) - fontSize / 2,
                  fontSize, kStopText);
