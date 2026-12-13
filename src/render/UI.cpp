@@ -24,7 +24,7 @@ void legendItem(const char* label, Color c) {
 
 UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& algorithmNames) {
     // Buttons are one-frame events: clear them before reading this frame's clicks
-    settings_.newMap = settings_.reset = settings_.stepOnce = false;
+    settings_.newMap = settings_.reset = settings_.stepOnce = settings_.clearStops = false;
 
     ImGui::SetNextWindowPos(ImVec2(static_cast<float>(kMapW), 0.0f));
     ImGui::SetNextWindowSize(ImVec2(static_cast<float>(kPanelW), static_cast<float>(kWindowH)));
@@ -53,6 +53,15 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
 
     ImGui::SeparatorText("Map");
     if (ImGui::Button("New map", ImVec2(-1, 0))) settings_.newMap = true;
+
+    ImGui::SeparatorText("Mouse");
+    int tool = static_cast<int>(settings_.tool);
+    ImGui::RadioButton("Start", &tool, static_cast<int>(MouseTool::Start));
+    ImGui::SameLine();
+    ImGui::RadioButton("Goal", &tool, static_cast<int>(MouseTool::Goal));
+    settings_.tool = static_cast<MouseTool>(tool);
+    ImGui::TextDisabled("Left-click: place it. Shift-click: add a stop.");
+    if (ImGui::Button("Clear stops", ImVec2(-1, 0))) settings_.clearStops = true;
 
     ImGui::SeparatorText("Stats");
     switch (status_) {

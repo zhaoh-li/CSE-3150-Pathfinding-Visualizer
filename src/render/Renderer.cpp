@@ -4,6 +4,7 @@
 #include "Layout.h"
 #include "raymath.h"
 #include <algorithm>
+#include <string>
 
 namespace pf {
 
@@ -66,6 +67,24 @@ void Renderer::drawMarkers(const GridGraph& g, NodeId start, NodeId goal) {
     mark(start, kStart);
     mark(goal, kGoal);
 }
+
+void Renderer::drawStops(const GridGraph& g, const std::vector<NodeId>& stops) {
+    // A white circle per stop with its number (1, 2, ...) in visiting order
+    const float radius = cellSize_ * 0.45f;
+    const int fontSize = static_cast<int>(cellSize_ * 0.7f);
+    for (std::size_t i = 0; i < stops.size(); ++i) {
+        if (stops[i] < 0 || stops[i] >= g.nodeCount()) continue;
+        auto [x, y] = g.cell(stops[i]);
+        const Vector2 centre{(x + 0.5f) * cellSize_, (y + 0.5f) * cellSize_};
+        DrawCircleV(centre, radius, kStop);
+        const std::string label = std::to_string(i + 1);
+        const int w = MeasureText(label.c_str(), fontSize);
+        DrawText(label.c_str(), static_cast<int>(centre.x) - w / 2, static_cast<int>(centre.y) - fontSize / 2,
+                 fontSize, kStopText);
+    }
+}
+
+Vector2 Renderer::screenToWorld(Vector2 mouse) const { return GetScreenToWorld2D(mouse, camera_); }
 
 void Renderer::updateCamera() {
     // Zoom with the wheel, toward the cursor: the world point under the cursor stays put

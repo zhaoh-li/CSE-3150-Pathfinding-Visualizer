@@ -5,6 +5,9 @@
 
 namespace pf {
 
+// What the left mouse button does on the map
+enum class MouseTool { Start, Goal };                                 // W2
+
 // What the status line shows
 enum class SearchStatus { Ready, Running, Paused, Found, NoRoute };   // W1
 
@@ -15,6 +18,8 @@ public:
         std::string algorithm = "Dijkstra";                        // W1  falls back to names()[0] if missing
         float speed  = 30.0f;                                      // W1  steps per second
         bool  newMap = false, reset = false, playing = false, stepOnce = false;   // W1
+        MouseTool tool = MouseTool::Start;                         // W2
+        bool  clearStops = false;                                  // W2  one-frame button
     };
     Settings draw(const RunStats& stats,
                   const std::vector<std::string>& algorithmNames);   // W1

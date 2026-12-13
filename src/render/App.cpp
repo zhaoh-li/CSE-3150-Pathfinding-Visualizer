@@ -8,6 +8,7 @@
 #include "rlImGui.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace pf {
 
@@ -52,6 +53,7 @@ void App::newGridMap() {
     graph_ = map_.toGraph();
     start_ = graph_.id(1, 1);
     goal_ = graph_.id(kMapCols - 2, kMapRows - 2);
+    stops_.clear();
 }
 
 void App::restartSearch() {
@@ -84,7 +86,29 @@ SearchStatus App::searchStatus() const {
 void App::handleInput() {
     // The camera only reacts when the mouse is over the map, not over the panel
     const bool overPanel = ImGui::GetIO().WantCaptureMouse || GetMouseX() >= kMapW;
-    if (!overPanel) renderer_.updateCamera();
+    if (overPanel) return;
+    renderer_.updateCamera();
+
+    if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return;
+    const std::optional<NodeId> cell = openCellUnderMouse();
+    if (!cell) return;                             // off the map, or a wall
+    if (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT)) {
+        stops_.push_back(*cell);                   // shift-click: add a stop, whatever the tool
+        return;
+    }
+    if (settings_.tool == MouseTool::Start) start_ = *cell;
+    else goal_ = *cell;
+    restartSearch();                               // a new start or goal: begin again, paused
+    pausePlayback();
+}
+
+std::optional<NodeId> App::openCellUnderMouse() const {
+    const Vector2 world = renderer_.screenToWorld(GetMousePosition());
+    const int x = static_cast<int>(std::floor(world.x / renderer_.cellSize()));
+    const int y = static_cast<int>(std::floor(world.y / renderer_.cellSize()));
+    if (x < 0 || x >= map_.width() || y < 0 || y >= map_.height()) return std::nullopt;
+    if (map_.at(x, y) == Terrain::Wall) return std::nullopt;
+    return graph_.id(x, y);
 }
 
 void App::update() {
@@ -96,6 +120,7 @@ void App::update() {
         pausePlayback();
         return;
     }
+    if (settings_.clearStops) stops_.clear();
     if (settings_.reset || settings_.algorithm != pf_->name()) {
         restartSearch();
         pausePlayback();
@@ -123,6 +148,7 @@ void App::draw() {
     renderer_.drawMap(map_);
     if (pf_) renderer_.drawSearch(graph_, *pf_);
     renderer_.drawMarkers(graph_, start_, goal_);
+    renderer_.drawStops(graph_, stops_);
     renderer_.endWorld();
 
     rlImGuiBegin();

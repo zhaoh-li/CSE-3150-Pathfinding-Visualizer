@@ -16,6 +16,8 @@ constexpr Color kPathColor{255, 140, 0, 230};
 // Markers and grid
 constexpr Color kStart{40, 200, 80, 255};
 constexpr Color kGoal{220, 50, 50, 255};
+constexpr Color kStop{255, 255, 255, 255};
+constexpr Color kStopText{20, 20, 24, 255};
 constexpr Color kGridLine{0, 0, 0, 45};
 constexpr Color kMapBackground{30, 30, 36, 255};
 
