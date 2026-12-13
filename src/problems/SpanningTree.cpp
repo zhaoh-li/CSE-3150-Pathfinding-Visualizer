@@ -1,4 +1,7 @@
 #include "SpanningTree.h"
+#include "core/Timer.h"
+
+#include <algorithm>
 
 #include <cassert>
 #include <numeric>
@@ -34,6 +37,42 @@ bool UnionFind::unite(NodeId a, NodeId b) {
     parent_[rb] = ra;
     if (rank_[ra] == rank_[rb]) ++rank_[ra];
     return true;
+}
+
+std::string SpanningTreeProblem::name() const { return "MST"; }
+
+ProblemResult SpanningTreeProblem::solve(const Graph& g) {
+    ProblemResult result;
+    const double micros = timeIt([&] { result = build(g); });
+    result.micros = micros;
+    return result;
+}
+
+// Kruskal: take edges from cheapest to most expensive, and keep each one that joins two
+// pieces not joined yet. UnionFind answers "already joined?" in about one step.
+ProblemResult SpanningTreeProblem::build(const Graph& g) {
+    struct WeightedEdge { NodeId from, to; Cost weight; };
+    std::vector<WeightedEdge> edges;
+    for (NodeId id = 0; id < g.nodeCount(); ++id)
+        for (const Edge& e : g.neighbors(id)) edges.push_back({id, e.to, e.weight});
+
+    // Cheapest first; ties in a fixed order so the tree is always the same. Both directions of a
+    // pair are in the list, and the cheaper one comes first, so it's the one kept: the other is
+    // then "already joined".
+    std::sort(edges.begin(), edges.end(), [](const WeightedEdge& a, const WeightedEdge& b) {
+        if (a.weight != b.weight) return a.weight < b.weight;
+        if (a.from != b.from) return a.from < b.from;
+        return a.to < b.to;
+    });
+
+    ProblemResult result;
+    UnionFind joined(g.nodeCount());
+    for (const WeightedEdge& e : edges) {
+        if (!joined.unite(e.from, e.to)) continue;    // would make a loop
+        result.treeEdges.push_back({e.from, e.to});
+        result.totalCost += e.weight;
+    }
+    return result;
 }
 
 }

@@ -64,5 +64,19 @@ void contractsB() {
         assert(uf.find(0) == uf.find(2) && uf.find(3) != uf.find(0));
         assert(uf.unite(3, 2) && uf.find(3) == uf.find(0));  // 2 isn't a root: whole sets join
     }
+
+    // W3: MST never fails, keeps legs empty, puts its edges in treeEdges, and totalCost is the sum
+    // of the tree's edge weights; a forest has (nodes - pieces) edges
+    {
+        Graph f;
+        for (int i = 0; i < 5; ++i) f.addNode();             // 0-1-2 joined, 3-4 joined: 2 pieces
+        f.addTwoWayEdge(0, 1, 2);
+        f.addTwoWayEdge(1, 2, 3);
+        f.addTwoWayEdge(0, 2, 4);
+        f.addTwoWayEdge(3, 4, 1);
+        SpanningTreeProblem mst;
+        ProblemResult m = mst.solve(f);
+        assert(m.legs.empty() && m.treeEdges.size() == 3 && m.totalCost == 6);
+    }
 }
 }

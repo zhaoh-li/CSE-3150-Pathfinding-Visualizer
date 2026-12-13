@@ -10,6 +10,7 @@
 #include <iomanip>
 #include <iostream>
 #include <random>
+#include <utility>
 #include <memory>
 #include <string>
 #include <vector>
@@ -150,7 +151,7 @@ static void testTourEdgeCases() {
 // The factory: every name can be created and reports that same name; names are sorted
 static void testProblemFactory() {
     const std::vector<std::string> names = problemFactory().names();
-    assert((names == std::vector<std::string>{"Tour (exact)", "Tour (nearest neighbor)", "Waypoints"}));
+    assert((names == std::vector<std::string>{"MST", "Tour (exact)", "Tour (nearest neighbor)", "Waypoints"}));
     for (const std::string& name : names) {
         std::unique_ptr<Problem> p = problemFactory().create(name);
         assert(p && p->name() == name);
@@ -265,6 +266,70 @@ static void testUnionFind() {
     UnionFind none(0);                                    // an empty one is fine
 }
 
+// How many separate pieces a graph has (a node with no edges, like a wall, is its own piece)
+static int pieces(const Graph& g) {
+    UnionFind uf(g.nodeCount());
+    int count = g.nodeCount();
+    for (NodeId id = 0; id < g.nodeCount(); ++id)
+        for (const Edge& e : g.neighbors(id))
+            if (uf.unite(id, e.to)) --count;
+    return count;
+}
+
+// MST: a hand-worked graph, tie order, cheaper direction, a forest, blocked edges and a real map
+static void testSpanningTree() {
+    // Square 0-1-2-3 plus diagonal 0-2, all two-way: 0-1 costs 1, 1-2 2, 2-3 1, 3-0 3, 0-2 2.
+    // By hand: take 0-1 (1) and 2-3 (1), then a 2 to join them: 0-2 and 1-2 tie, and 0-2 comes
+    // first (smaller "from"). Total 4, 3 edges. 3-0 (3) would make a loop.
+    Graph g;
+    for (int i = 0; i < 4; ++i) g.addNode();
+    g.addTwoWayEdge(0, 1, 1);
+    g.addTwoWayEdge(1, 2, 2);
+    g.addTwoWayEdge(2, 3, 1);
+    g.addTwoWayEdge(3, 0, 3);
+    g.addTwoWayEdge(0, 2, 2);
+    SpanningTreeProblem mst;                          // no stops, no pathfinder: still works
+    ProblemResult r = mst.solve(g);
+    assert(r.legs.empty() && r.totalCost == 4 && r.treeEdges.size() == 3);
+    assert((r.treeEdges == std::vector<std::pair<NodeId, NodeId>>{{0, 1}, {2, 3}, {0, 2}}));
+    assert(r.micros > 0);
+
+    // The two directions cost different amounts (like grass -> mud 3, mud -> grass 1): the cheaper is kept
+    Graph oneWayCost;
+    oneWayCost.addNode();
+    oneWayCost.addNode();
+    oneWayCost.addEdge(0, 1, 3);
+    oneWayCost.addEdge(1, 0, 1);
+    r = mst.solve(oneWayCost);
+    assert(r.totalCost == 1 && (r.treeEdges == std::vector<std::pair<NodeId, NodeId>>{{1, 0}}));
+
+    // A blocked edge is left out: block 0-1 both ways, and the tree uses 1-2 instead (total 5)
+    g.setEdgeBlocked(0, 1, true);
+    g.setEdgeBlocked(1, 0, true);
+    r = mst.solve(g);
+    assert(r.totalCost == 5 && r.treeEdges.size() == 3);
+
+    // A forest: two separate triangles and a lone node give 2 + 2 edges, 7 nodes - 3 pieces
+    Graph forest;
+    for (int i = 0; i < 7; ++i) forest.addNode();
+    forest.addTwoWayEdge(0, 1, 1); forest.addTwoWayEdge(1, 2, 1); forest.addTwoWayEdge(2, 0, 1);
+    forest.addTwoWayEdge(3, 4, 2); forest.addTwoWayEdge(4, 5, 2); forest.addTwoWayEdge(5, 3, 2);
+    r = mst.solve(forest);
+    assert(r.treeEdges.size() == 4 && r.totalCost == 6 && pieces(forest) == 3);
+    assert(mst.solve(Graph{}).treeEdges.empty());     // an empty graph: an empty forest
+
+    // Generated maps with walls, mud and water: edges = nodes - pieces (each wall is a piece)
+    CaveGenerator cave;
+    for (unsigned seed = 1; seed <= 10; ++seed) {
+        Map map = cave.generate(30, 20, seed);
+        map.set(5, 5, Terrain::Mud);
+        map.set(6, 5, Terrain::Water);
+        const GridGraph grid = map.toGraph();
+        r = mst.solve(grid);
+        assert(static_cast<int>(r.treeEdges.size()) == grid.nodeCount() - pieces(grid));
+    }
+}
+
 int main() {
     Graph g;
 
@@ -334,6 +399,7 @@ int main() {
     testNearestNeighbor();
     testTourComparison();
     testUnionFind();
+    testSpanningTree();
 
     std::cout << "test_problems: all passed\n";
 
