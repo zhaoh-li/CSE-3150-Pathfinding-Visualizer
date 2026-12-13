@@ -1,5 +1,6 @@
 #include "Problem.h"
 #include "core/FindPath.h"
+#include "core/Timer.h"
 #include <utility>
 
 namespace pf {
@@ -17,6 +18,13 @@ std::string WaypointProblem::name() const {
 }
 
 ProblemResult WaypointProblem::solve(const Graph& g) {
+    ProblemResult result;
+    const double micros = timeIt([&] { result = route(g); });
+    result.micros = micros;
+    return result;
+}
+
+ProblemResult WaypointProblem::route(const Graph& g) {
     ProblemResult result;
 
     // No pathfinder or no stops

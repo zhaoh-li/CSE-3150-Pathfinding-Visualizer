@@ -53,6 +53,7 @@ int main() {
     ProblemResult r1 = problem.solve(g);
     printResult(r1);
     assert(r1.legs.size() == 2 && r1.totalCost == 3);
+    assert(r1.micros > 0);                               // the solve was timed
     assert((r1.legs[0] == Path{a, b, c}) && (r1.legs[1] == Path{c, d}));
 
     // Test 2: Two stops (a plain shortest path, cost 3)
