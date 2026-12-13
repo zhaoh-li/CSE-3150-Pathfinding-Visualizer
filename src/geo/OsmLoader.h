@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GeoTypes.h"
+#include "RoadGraphBuilder.h"
 #include <optional>
 #include <string>
 #include <vector>
@@ -21,6 +22,8 @@ struct OsmData {
 class OsmLoader {
 public:
     static std::optional<OsmData> parse(const std::string& path);
+    // parse() + RoadGraphBuilder; nothing on a bad file or when no roads are left
+    static std::optional<RoadMap> load(const std::string& path);   // W2
 };
 
 }
