@@ -26,6 +26,18 @@ const std::vector<std::string>& modeNames() {
     return names;
 }
 
+// The cost of walking a path: the cheapest edge between each pair of nodes, as the search used
+Cost pathCost(const Graph& g, const Path& p) {
+    Cost total = 0;
+    for (std::size_t i = 1; i < p.size(); ++i) {
+        Cost best = -1;
+        for (const Edge& e : g.neighbors(p[i - 1]))
+            if (e.to == p[i] && (best < 0 || e.weight < best)) best = e.weight;
+        if (best > 0) total += best;
+    }
+    return total;
+}
+
 bool isTour(const std::string& mode) { return mode.rfind("Tour", 0) == 0; }   // "Tour (exact)", "Tour (nearest neighbor)"
 
 // 60 x 45 cells at 16 px fill the 960 x 720 map area exactly
@@ -48,9 +60,18 @@ std::unique_ptr<Pathfinder> makePathfinder(const std::string& name, float weight
 }  // namespace
 
 void App::run() {
-    InitWindow(kWindowW, kWindowH, "Pathfinding Visualizer");
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE);         // must come before InitWindow
+    InitWindow(kStartW, kStartH, "Pathfinding Visualizer");
+    SetWindowMinSize(kMinW, kMinH);
     SetTargetFPS(60);
+    // ImGui's scalable font instead of its 13 px pixel font, so the panel text stays sharp when scaled
+    rlImGuiSetLoadFontsCallback([] {
+        ImFontConfig font;
+        font.SizePixels = 13.0f;
+        ImGui::GetIO().Fonts->AddFontDefaultVector(&font);
+    });
     rlImGuiSetup(true);                            // true = ImGui's dark theme
+    UI::setupStyle();
 
     ui_.setBrushSection([this] { editor_.drawBrushControls(brush_); });
     // D's tools draw inside the panel; when one changes something, update() reacts next frame
@@ -90,6 +111,7 @@ void App::newGridMap() {
     map_.set(1, 1, Terrain::Grass);
     map_.set(kMapCols - 2, kMapRows - 2, Terrain::Grass);
     graph_ = map_.toGraph();
+    renderer_.useGrid(map_);                       // same size as before: the view stays as it was
     placeGridMarkers();
 }
 
@@ -127,13 +149,13 @@ void App::setSource(MapSource s) {
     std::string error;
     if (s == MapSource::Grid) {
         roadMap_.reset();
-        renderer_.useGrid();
+        renderer_.useGrid(map_);
         placeGridMarkers();
     } else if (!loadRoadMap(kRoadFile, s == MapSource::RoadWalk ? TravelMode::Walk : TravelMode::Drive)) {
         error = std::string("Couldn't load ") + kRoadFile + ". Run the app from the pathfinder folder.";
         s = MapSource::Grid;
         roadMap_.reset();
-        renderer_.useGrid();
+        renderer_.useGrid(map_);
         placeGridMarkers();
     }
     source_ = s;
@@ -200,6 +222,29 @@ void App::clearResult() {
     problem_.reset();
     result_.reset();
     message_.clear();
+    ui_.clearLegSelection();                       // a highlighted leg belongs to the old result
+}
+
+// The Legs list: "1: Start -> 1  (34)". Positions in stopOrder match the numbers on the map: the
+// start is first, waypoints end at the goal, and a tour's last leg returns to the start.
+std::vector<std::string> App::legLabels() const {
+    std::vector<std::string> labels;
+    if (!result_ || settings_.mode == "MST") return labels;
+    const std::vector<NodeId>& order = result_->stopOrder;
+    const bool tour = isTour(settings_.mode);
+    auto name = [&](std::size_t k) -> std::string {
+        if (k == 0 || k == order.size()) return "Start";              // k == size: a tour back home
+        if (!tour && k + 1 == order.size()) return "Goal";
+        return std::to_string(k);
+    };
+    const char* unit = source_ == MapSource::Grid ? "" : " s";
+    for (std::size_t i = 0; i < result_->legs.size(); ++i) {
+        std::string label = std::to_string(i + 1) + ": ";
+        label += i + 1 <= order.size() ? name(i) + " -> " + name(i + 1) : "Leg";
+        label += "  (" + std::to_string(static_cast<long>(std::lround(pathCost(activeGraph(), result_->legs[i])))) + unit + ")";
+        labels.push_back(label);
+    }
+    return labels;
 }
 
 void App::solveProblem() {
@@ -251,7 +296,7 @@ RunStats App::shownStats() const {
 
 void App::handleInput() {
     // The camera only reacts when the mouse is over the map, not over the panel
-    const bool overPanel = ImGui::GetIO().WantCaptureMouse || GetMouseX() >= kMapW;
+    const bool overPanel = ImGui::GetIO().WantCaptureMouse || GetMouseX() >= mapWidth();
     if (overPanel) { lastPaint_.reset(); return; }   // a drag that leaves the map ends there
     renderer_.updateCamera();
 
@@ -340,6 +385,15 @@ void App::paintStroke(std::pair<int, int> to) {
 }
 
 void App::update() {
+    // F11: borderless fullscreen on / off. Any change of window size refits the map. The size is
+    // compared each frame rather than trusting a resize event, which some window systems send late.
+    if (IsKeyPressed(KEY_F11) && !ImGui::GetIO().WantTextInput) ToggleBorderlessWindowed();
+    if (GetScreenWidth() != windowW_ || GetScreenHeight() != windowH_) {
+        windowW_ = GetScreenWidth();
+        windowH_ = GetScreenHeight();
+        renderer_.fitView();
+        ui_.applyScale(uiScale());                 // bigger panel text on taller windows
+    }
     // A new map, Reset, or a different algorithm restarts the search, paused at the start.
     if (settings_.source != source_) {             // grid / walking / driving
         setSource(settings_.source);
@@ -349,6 +403,7 @@ void App::update() {
         gridMapLoaded_ = false;
         resetSearch();                             // before graph_ is rebuilt
         graph_ = map_.toGraph();
+        renderer_.useGrid(map_);                   // a loaded map of another size is refitted
         placeGridMarkers();                        // the loaded map can be any size
         restartSearch();
         pausePlayback();
@@ -404,13 +459,13 @@ void App::draw() {
 
     const Graph& g = activeGraph();
     renderer_.beginWorld();                        // map space, clipped to the map area
-    if (roadMap_) renderer_.drawGraph(roadMap_->graph);
+    if (roadMap_) renderer_.drawGraph(*roadMap_);
     else renderer_.drawMap(map_);
     if (settings_.mode == "Shortest path") {
         if (pf_) renderer_.drawSearch(g, *pf_);
         if (pf_ && searchDone_) renderer_.drawPath(g, pf_->path());
     } else if (result_) {
-        renderer_.drawResult(g, *result_);
+        renderer_.drawResult(g, *result_, settings_.highlightLeg);
     }
     // MST covers the whole map, so no markers. Tours return to the start, so no goal.
     const bool mst = settings_.mode == "MST", tour = isTour(settings_.mode);
@@ -429,6 +484,7 @@ void App::draw() {
     rlImGuiBegin();
     ui_.setStatus(searchStatus());
     ui_.setMessage(message_);
+    ui_.setLegs(legLabels());
     settings_ = ui_.draw(shownStats(), PathfinderFactory::names(), modeNames());
     rlImGuiEnd();
 

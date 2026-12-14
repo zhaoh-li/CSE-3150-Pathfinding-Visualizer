@@ -17,6 +17,7 @@
 #include "core/FindPath.h"
 #include <cmath>
 #include <iomanip>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -255,6 +256,21 @@ static void testRouteStats() {
     const pf::NodeId n1 = *b.nodeOf(1), n2 = *b.nodeOf(2), n3 = *b.nodeOf(3), n4 = *b.nodeOf(4);
     assert(m.streetOf.at({n1, n2}) == "Main Street" && m.streetOf.at({n2, n1}) == "Main Street");
     assert(m.streetOf.at({n3, n4}) == "Footpath");
+    // Only the footway's two directions are footpaths
+    assert((m.footpaths == std::set<std::pair<pf::NodeId, pf::NodeId>>{{n3, n4}, {n4, n3}}));
+    // Where a footway and a street join the same two points, the cheaper road decides (walking: the
+    // first one added, since both are 5 km/h); when driving the footway isn't there at all
+    for (pf::TravelMode mode : {pf::TravelMode::Walk, pf::TravelMode::Drive}) {
+        pf::RoadGraphBuilder both(mode);
+        both.addRoad({at(1, 41.800, -72.250), at(2, 41.801, -72.250)}, false, "residential", "Main Street");
+        both.addRoad({at(1, 41.800, -72.250), at(2, 41.801, -72.250)}, false, "footway", "");
+        assert(both.build().footpaths.empty());
+    }
+    pf::RoadGraphBuilder footFirst;
+    footFirst.addRoad({at(1, 41.800, -72.250), at(2, 41.801, -72.250)}, false, "footway", "");
+    footFirst.addRoad({at(1, 41.800, -72.250), at(2, 41.801, -72.250)}, false, "residential", "Main Street");
+    const pf::RoadMap ff = footFirst.build();
+    assert(ff.footpaths.size() == 2 && ff.streetOf.at({0, 1}) == "Footpath");   // name and type agree
 
     pf::Places places;
     const pf::RouteStats r = places.describe(m, {n1, n2, n3, n4}, pf::TravelMode::Walk);
@@ -275,6 +291,10 @@ static void testRouteStats() {
                 assert(c->streetOf.count({id, e.to}));
             }
         assert(c->streetOf.size() == edges);
+        // Footpaths are a subset of the edges: many when walking, none when driving
+        for (const auto& edge : c->footpaths) assert(c->streetOf.count(edge));
+        if (mode == pf::TravelMode::Walk) assert(c->footpaths.size() > edges / 4);
+        else assert(c->footpaths.empty());
         for (const auto& [edge, name] : c->streetOf)
             assert(edge.first < c->graph.nodeCount() && edge.second < c->graph.nodeCount() && !name.empty());
 

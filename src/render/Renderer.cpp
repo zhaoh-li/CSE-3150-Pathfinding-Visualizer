@@ -5,6 +5,7 @@
 #include "raymath.h"
 #include <algorithm>
 #include <string>
+#include <utility>
 
 namespace pf {
 
@@ -42,16 +43,30 @@ void Renderer::drawMap(const Map& m) {
     }
 }
 
-void Renderer::useGrid() {
+// A new map of the same size keeps the current zoom and pan; anything else is fitted afresh
+void Renderer::useGrid(const Map& m) {
+    const Vector2 size{m.width() * cellSize_, m.height() * cellSize_};
+    const bool refit = road_ || size.x != worldSize_.x || size.y != worldSize_.y;
     road_ = false;
-    camera_ = Camera2D{Vector2{0, 0}, Vector2{0, 0}, 0.0f, 1.0f};
+    worldSize_ = size;
+    if (refit) fitView();
 }
 
-// Scale the road map's meters so the whole map fits the map area (with a margin) at zoom 1
+// Largest zoom that shows the whole map, centred in the map area
+void Renderer::fitView() {
+    const float w = static_cast<float>(mapWidth()), h = static_cast<float>(mapHeight());
+    fitZoom_ = std::min(w / std::max(worldSize_.x, 1.0f), h / std::max(worldSize_.y, 1.0f));
+    camera_ = Camera2D{Vector2{w / 2, h / 2}, Vector2{worldSize_.x / 2, worldSize_.y / 2}, 0.0f, fitZoom_};
+}
+
+// Scale the road map's meters so the whole map fits the start-size map area (with a margin) at
+// zoom 1. The scale stays fixed; a different window size only changes the camera (fitView).
 void Renderer::useRoadMap(const Graph& g) {
     road_ = true;
-    camera_ = Camera2D{Vector2{0, 0}, Vector2{0, 0}, 0.0f, 1.0f};
-    if (g.nodeCount() == 0) return;
+    roadScale_ = 1.0f;
+    roadMin_ = Vector2{0, 0};
+    worldSize_ = Vector2{static_cast<float>(kStartMapW), static_cast<float>(kStartH)};
+    if (g.nodeCount() == 0) { fitView(); return; }
     Vector2 lo{g.node(0).x, g.node(0).y}, hi = lo;
     for (NodeId id = 1; id < g.nodeCount(); ++id) {
         lo.x = std::min(lo.x, g.node(id).x); lo.y = std::min(lo.y, g.node(id).y);
@@ -59,7 +74,9 @@ void Renderer::useRoadMap(const Graph& g) {
     }
     roadMin_ = lo;
     const float w = std::max(hi.x - lo.x, 1.0f), h = std::max(hi.y - lo.y, 1.0f);
-    roadScale_ = std::min((kMapW - 2 * kRoadMargin) / w, (kWindowH - 2 * kRoadMargin) / h);
+    roadScale_ = std::min((kStartMapW - 2 * kRoadMargin) / w, (kStartH - 2 * kRoadMargin) / h);
+    worldSize_ = Vector2{w * roadScale_ + 2 * kRoadMargin, h * roadScale_ + 2 * kRoadMargin};
+    fitView();
 }
 
 Vector2 Renderer::pointOf(const Graph& g, NodeId id) const {
@@ -77,10 +94,17 @@ float Renderer::width(float gridCells, float roadPixels) const {
     return road_ ? roadPixels / camera_.zoom : gridCells * cellSize_;
 }
 
-void Renderer::drawGraph(const Graph& g) {
-    const float thin = width(0, 1.5f);
-    for (NodeId id = 0; id < g.nodeCount(); ++id)
-        for (const Edge& e : g.neighbors(id)) DrawLineEx(pointOf(g, id), pointOf(g, e.to), thin, kRoad);
+// Footpaths first, thin and dim, then roads on top, so the street layout reads at a glance
+void Renderer::drawGraph(const RoadMap& m) {
+    const Graph& g = m.graph;
+    for (bool foot : {true, false}) {
+        const float thickness = width(0, foot ? 1.0f : 2.0f);
+        const Color color = foot ? kFootpath : kRoad;
+        for (NodeId id = 0; id < g.nodeCount(); ++id)
+            for (const Edge& e : g.neighbors(id))
+                if (m.footpaths.count({id, e.to}) == static_cast<std::size_t>(foot))
+                    DrawLineEx(pointOf(g, id), pointOf(g, e.to), thickness, color);
+    }
     const float thick = width(0, 4.0f);
     for (const auto& [from, e] : g.blockedEdges()) DrawLineEx(pointOf(g, from), pointOf(g, e.to), thick, kBlockedRoad);
 }
@@ -90,13 +114,15 @@ void Renderer::drawCredit() {
     const char* text = "\xC2\xA9 OpenStreetMap contributors";   // the copyright sign in UTF-8; raylib's font has it
     const int size = 14;
     const int w = MeasureText(text, size);
-    DrawRectangle(4, kWindowH - size - 10, w + 8, size + 6, kCreditBackground);
-    DrawText(text, 8, kWindowH - size - 7, size, kCreditText);
+    const int bottom = mapHeight();
+    DrawRectangle(4, bottom - size - 10, w + 8, size + 6, kCreditBackground);
+    DrawText(text, 8, bottom - size - 7, size, kCreditText);
 }
 
 void Renderer::drawSearch(const Graph& g, const Pathfinder& pf) {
-    // Grid: a translucent square per cell, so the terrain underneath still shows. Road map: a dot per node.
-    const float size = road_ ? width(0, 4.0f) : cellSize_;
+    // Grid: a translucent square per cell, so the terrain underneath still shows. Road map: a small dot
+    // per node, and none for the path itself, since the outlined route line already shows it.
+    const float size = road_ ? width(0, 3.0f) : cellSize_;
     for (NodeId id = 0; id < g.nodeCount(); ++id) {
         Color c;
         switch (pf.state(id)) {
@@ -106,6 +132,10 @@ void Renderer::drawSearch(const Graph& g, const Pathfinder& pf) {
             default:                  continue;            // unvisited: no overlay
         }
         const Vector2 p = pointOf(g, id);
+        if (road_) {
+            if (pf.state(id) != NodeState::Path) DrawCircleV(p, size / 2, c);
+            continue;
+        }
         DrawRectangleV(Vector2{p.x - size / 2, p.y - size / 2}, Vector2{size, size}, c);
     }
 }
@@ -130,23 +160,42 @@ void Renderer::drawMarkers(const Graph& g, NodeId start, NodeId goal) {
 void Renderer::drawStops(const Graph& g, const std::vector<NodeId>& stops) {
     // A white circle per stop with its number (1, 2, ...)
     const float radius = width(0.45f, 9.0f);
-    const int fontSize = std::max(1, static_cast<int>(width(0.7f, 12.0f)));
     for (std::size_t i = 0; i < stops.size(); ++i) {
         if (stops[i] < 0 || stops[i] >= g.nodeCount()) continue;
         const Vector2 centre = pointOf(g, stops[i]);
-        DrawCircleV(centre, radius, kStop);
         const std::string label = std::to_string(i + 1);
+        if (road_) {
+            // Road maps are drawn at well under one pixel per world unit, so DrawText's whole-number
+            // size and position would round the digits bigger than the circle and off its centre.
+            // DrawTextEx takes fractions, so the number stays centred and the same size on screen.
+            DrawCircleV(centre, width(0, 10.5f), kStopText);     // a dark ring, so it shows on any road
+            DrawCircleV(centre, radius, kStop);
+            const float size = width(0, 12.0f), spacing = size / 10;   // DrawText's spacing for the default font
+            const Vector2 text = MeasureTextEx(GetFontDefault(), label.c_str(), size, spacing);
+            DrawTextEx(GetFontDefault(), label.c_str(), Vector2{centre.x - text.x / 2, centre.y - text.y / 2}, size,
+                       spacing, kStopText);
+            continue;
+        }
+        DrawCircleV(centre, radius, kStop);
+        const int fontSize = std::max(1, static_cast<int>(cellSize_ * 0.7f));
         const int w = MeasureText(label.c_str(), fontSize);
         DrawText(label.c_str(), static_cast<int>(centre.x) - w / 2, static_cast<int>(centre.y) - fontSize / 2,
                  fontSize, kStopText);
     }
 }
 
-// A thick line through a path's nodes
-void Renderer::drawLine(const Graph& g, const Path& p, float thickness, Color c) const {
-    for (std::size_t i = 1; i < p.size(); ++i) {
-        DrawLineEx(pointOf(g, p[i - 1]), pointOf(g, p[i]), thickness, c);
-        DrawCircleV(pointOf(g, p[i]), thickness / 2, c);  // rounds the corners
+// A thick line through a path's nodes, over a slightly wider dark outline so it stands out from
+// roads, search squares and other legs. The whole outline goes down first: outlining one segment at
+// a time would draw each outline over the colored line where it meets the segment before.
+void Renderer::drawLine(const Graph& g, const Path& p, float thickness, Color c, bool outline) const {
+    const float outer = thickness + width(0.1f, 2.0f);
+    for (const auto& [size, color] : {std::pair{outer, kLineOutline}, std::pair{thickness, c}}) {
+        if (!outline && size == outer) continue;
+        if (!p.empty()) DrawCircleV(pointOf(g, p.front()), size / 2, color);
+        for (std::size_t i = 1; i < p.size(); ++i) {
+            DrawLineEx(pointOf(g, p[i - 1]), pointOf(g, p[i]), size, color);
+            DrawCircleV(pointOf(g, p[i]), size / 2, color);   // rounds the corners
+        }
     }
 }
 
@@ -154,12 +203,28 @@ void Renderer::drawPath(const Graph& g, const Path& p) {
     drawLine(g, p, width(0.2f, 3.0f), kRouteLine);
 }
 
-void Renderer::drawResult(const Graph& g, const ProblemResult& r) {
+void Renderer::drawResult(const Graph& g, const ProblemResult& r, int highlight) {
     for (const auto& [a, b] : r.treeEdges)                // MST: a thin line per tree edge
         DrawLineEx(pointOf(g, a), pointOf(g, b), width(0.15f, 2.0f), kTreeEdge);
+    // Nested widths: the first leg is the widest and each later one narrower, drawn on top, so where
+    // legs share a road every one of them still shows as a stripe. The widest is 3x the last.
     const std::size_t colors = sizeof(kLegColors) / sizeof(kLegColors[0]);
-    for (std::size_t i = 0; i < r.legs.size(); ++i)
-        drawLine(g, r.legs[i], width(0.3f, 4.0f), kLegColors[i % colors]);
+    const std::size_t n = r.legs.size();
+    const float base = width(0.25f, 4.0f);
+    if (highlight >= 0 && static_cast<std::size_t>(highlight) < n) {
+        // One leg picked in the panel: the others faded, thin and unoutlined, the picked one bold on top
+        for (std::size_t i = 0; i < n; ++i) {
+            Color faded = kLegColors[i % colors];
+            faded.a = 70;
+            drawLine(g, r.legs[i], base, faded, false);
+        }
+        drawLine(g, r.legs[highlight], base * 2, kLegColors[highlight % colors]);
+        return;
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        const float scale = n > 1 ? 1.0f + 2.0f * static_cast<float>(n - 1 - i) / static_cast<float>(n - 1) : 1.0f;
+        drawLine(g, r.legs[i], base * scale, kLegColors[i % colors]);
+    }
 }
 
 Vector2 Renderer::screenToWorld(Vector2 mouse) const { return GetScreenToWorld2D(mouse, camera_); }
@@ -171,7 +236,8 @@ void Renderer::updateCamera() {
         const Vector2 mouse = GetMousePosition();
         camera_.target = GetScreenToWorld2D(mouse, camera_);
         camera_.offset = mouse;
-        camera_.zoom = std::clamp(camera_.zoom * (1.0f + 0.1f * wheel), kMinZoom, road_ ? kMaxRoadZoom : kMaxZoom);
+        camera_.zoom = std::clamp(camera_.zoom * (1.0f + 0.1f * wheel), fitZoom_ * kMinZoom,
+                                  fitZoom_ * (road_ ? kMaxRoadZoom : kMaxZoom));   // relative to the fitted view
     }
 
     // Pan by dragging with the right or middle mouse button
@@ -182,7 +248,7 @@ void Renderer::updateCamera() {
 }
 
 void Renderer::beginWorld() {
-    BeginScissorMode(0, 0, kMapW, kWindowH);       // never draw under the panel
+    BeginScissorMode(0, 0, mapWidth(), mapHeight());   // never draw under the panel
     BeginMode2D(camera_);
 }
 

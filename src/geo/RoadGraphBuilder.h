@@ -3,6 +3,7 @@
 #include "core/Graph.h"
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -19,6 +20,9 @@ struct RoadMap {                                       // W2
     std::unordered_map<std::string, NodeId> places;    // W3  "Library" -> its nearest road node
     std::map<std::pair<NodeId, NodeId>, std::string> streetOf;   // W3  street name per edge (from, to);
                                                        //     unnamed roads get a label such as "Footpath"
+    std::set<std::pair<NodeId, NodeId>> footpaths;     // W3  edges (from, to) on a footway, path, pedestrian
+                                                       //     street or steps, so the app can draw them
+                                                       //     differently. Always empty when driving.
     float heuristicScale = 1.0f;                       // W3  1 / top speed in m/s; C passes it to A*
 };
 
@@ -40,6 +44,7 @@ public:
     static Cost haversine(LatLon a, LatLon b);         // W2  meters along the Earth's surface
     static float speedFor(const std::string& roadType, TravelMode mode);   // W3  m/s, 0 = not included
     static std::string labelFor(const std::string& roadType);             // W3  for roads with no name
+    static bool isFootpath(const std::string& roadType);                  // W3  footway, path, pedestrian, steps
 private:
     struct Road {
         std::vector<long long> ids;                    // point IDs in travel order

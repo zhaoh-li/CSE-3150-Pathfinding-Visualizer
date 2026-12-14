@@ -1,4 +1,5 @@
 #pragma once
+#include "Layout.h"
 #include "Renderer.h"
 #include "EditorPanel.h"
 #include "UI.h"
@@ -44,6 +45,7 @@ private:
     const Graph& activeGraph() const;              // W3  the road graph if one is loaded, else graph_
     float heuristicScale() const;                  // W3  1 on the grid, E's scale on a road map
     Path shownRoute() const;                       // W3  for D's route stats
+    std::vector<std::string> legLabels() const;    // W3  the panel's Legs list
 
     Map map_;                                      // W1
     GridGraph graph_{0, 0};                        // W1
@@ -70,6 +72,7 @@ private:
     float stepBudget_ = 0.0f;                      // W1  steps owed at the chosen speed (time accumulator)
     float appliedWeight_ = 1.0f;                   // W2  the weight the current search was started with
     unsigned seed_ = 2;                            // W1  each new map uses the next seed
+    int windowW_ = kStartW, windowH_ = kStartH;     // W3  last window size seen, to spot a resize
 };
 
 }

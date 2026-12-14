@@ -20,8 +20,10 @@ constexpr Color kStop{255, 255, 255, 255};
 constexpr Color kStopText{20, 20, 24, 255};
 constexpr Color kRouteLine{255, 255, 255, 230};
 constexpr Color kTreeEdge{255, 255, 255, 200};          // MST edges
+constexpr Color kLineOutline{20, 20, 24, 255};          // dark edge under routes and legs
 // Road maps
 constexpr Color kRoad{170, 170, 180, 255};
+constexpr Color kFootpath{95, 95, 108, 255};            // dimmer and thinner than roads
 constexpr Color kBlockedRoad{230, 40, 40, 255};
 constexpr Color kCreditBackground{0, 0, 0, 150};
 constexpr Color kCreditText{235, 235, 235, 255};
@@ -30,5 +32,8 @@ constexpr Color kLegColors[] = {{255, 140, 0, 255}, {0, 200, 220, 255}, {230, 70
                                 {120, 220, 60, 255}, {255, 220, 40, 255}};
 constexpr Color kGridLine{0, 0, 0, 45};
 constexpr Color kMapBackground{30, 30, 36, 255};
+// Panel text
+constexpr Color kPanelAlert{255, 115, 105, 255};        // messages and "no route": kGoal is too dark on the panel
+constexpr Color kPanelHint{175, 175, 185, 255};         // greyed-out text and hints (ImGui's default is too dim)
 
 }
