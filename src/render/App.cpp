@@ -60,7 +60,9 @@ std::unique_ptr<Pathfinder> makePathfinder(const std::string& name, float weight
 }  // namespace
 
 void App::run() {
-    InitWindow(kWindowW, kWindowH, "Pathfinding Visualizer");
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE);         // must come before InitWindow
+    InitWindow(kStartW, kStartH, "Pathfinding Visualizer");
+    SetWindowMinSize(kMinW, kMinH);
     SetTargetFPS(60);
     rlImGuiSetup(true);                            // true = ImGui's dark theme
 
@@ -102,6 +104,7 @@ void App::newGridMap() {
     map_.set(1, 1, Terrain::Grass);
     map_.set(kMapCols - 2, kMapRows - 2, Terrain::Grass);
     graph_ = map_.toGraph();
+    renderer_.useGrid(map_);                       // same size as before: the view stays as it was
     placeGridMarkers();
 }
 
@@ -139,13 +142,13 @@ void App::setSource(MapSource s) {
     std::string error;
     if (s == MapSource::Grid) {
         roadMap_.reset();
-        renderer_.useGrid();
+        renderer_.useGrid(map_);
         placeGridMarkers();
     } else if (!loadRoadMap(kRoadFile, s == MapSource::RoadWalk ? TravelMode::Walk : TravelMode::Drive)) {
         error = std::string("Couldn't load ") + kRoadFile + ". Run the app from the pathfinder folder.";
         s = MapSource::Grid;
         roadMap_.reset();
-        renderer_.useGrid();
+        renderer_.useGrid(map_);
         placeGridMarkers();
     }
     source_ = s;
@@ -286,7 +289,7 @@ RunStats App::shownStats() const {
 
 void App::handleInput() {
     // The camera only reacts when the mouse is over the map, not over the panel
-    const bool overPanel = ImGui::GetIO().WantCaptureMouse || GetMouseX() >= kMapW;
+    const bool overPanel = ImGui::GetIO().WantCaptureMouse || GetMouseX() >= mapWidth();
     if (overPanel) { lastPaint_.reset(); return; }   // a drag that leaves the map ends there
     renderer_.updateCamera();
 
@@ -375,6 +378,14 @@ void App::paintStroke(std::pair<int, int> to) {
 }
 
 void App::update() {
+    // F11: borderless fullscreen on / off. Any change of window size refits the map. The size is
+    // compared each frame rather than trusting a resize event, which some window systems send late.
+    if (IsKeyPressed(KEY_F11) && !ImGui::GetIO().WantTextInput) ToggleBorderlessWindowed();
+    if (GetScreenWidth() != windowW_ || GetScreenHeight() != windowH_) {
+        windowW_ = GetScreenWidth();
+        windowH_ = GetScreenHeight();
+        renderer_.fitView();
+    }
     // A new map, Reset, or a different algorithm restarts the search, paused at the start.
     if (settings_.source != source_) {             // grid / walking / driving
         setSource(settings_.source);
@@ -384,6 +395,7 @@ void App::update() {
         gridMapLoaded_ = false;
         resetSearch();                             // before graph_ is rebuilt
         graph_ = map_.toGraph();
+        renderer_.useGrid(map_);                   // a loaded map of another size is refitted
         placeGridMarkers();                        // the loaded map can be any size
         restartSearch();
         pausePlayback();

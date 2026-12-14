@@ -1,4 +1,5 @@
 #pragma once
+#include "Layout.h"
 #include "Renderer.h"
 #include "EditorPanel.h"
 #include "UI.h"
@@ -71,6 +72,7 @@ private:
     float stepBudget_ = 0.0f;                      // W1  steps owed at the chosen speed (time accumulator)
     float appliedWeight_ = 1.0f;                   // W2  the weight the current search was started with
     unsigned seed_ = 2;                            // W1  each new map uses the next seed
+    int windowW_ = kStartW, windowH_ = kStartH;     // W3  last window size seen, to spot a resize
 };
 
 }

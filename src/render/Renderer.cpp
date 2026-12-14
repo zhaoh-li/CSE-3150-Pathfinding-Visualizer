@@ -43,16 +43,30 @@ void Renderer::drawMap(const Map& m) {
     }
 }
 
-void Renderer::useGrid() {
+// A new map of the same size keeps the current zoom and pan; anything else is fitted afresh
+void Renderer::useGrid(const Map& m) {
+    const Vector2 size{m.width() * cellSize_, m.height() * cellSize_};
+    const bool refit = road_ || size.x != worldSize_.x || size.y != worldSize_.y;
     road_ = false;
-    camera_ = Camera2D{Vector2{0, 0}, Vector2{0, 0}, 0.0f, 1.0f};
+    worldSize_ = size;
+    if (refit) fitView();
 }
 
-// Scale the road map's meters so the whole map fits the map area (with a margin) at zoom 1
+// Largest zoom that shows the whole map, centred in the map area
+void Renderer::fitView() {
+    const float w = static_cast<float>(mapWidth()), h = static_cast<float>(mapHeight());
+    fitZoom_ = std::min(w / std::max(worldSize_.x, 1.0f), h / std::max(worldSize_.y, 1.0f));
+    camera_ = Camera2D{Vector2{w / 2, h / 2}, Vector2{worldSize_.x / 2, worldSize_.y / 2}, 0.0f, fitZoom_};
+}
+
+// Scale the road map's meters so the whole map fits the start-size map area (with a margin) at
+// zoom 1. The scale stays fixed; a different window size only changes the camera (fitView).
 void Renderer::useRoadMap(const Graph& g) {
     road_ = true;
-    camera_ = Camera2D{Vector2{0, 0}, Vector2{0, 0}, 0.0f, 1.0f};
-    if (g.nodeCount() == 0) return;
+    roadScale_ = 1.0f;
+    roadMin_ = Vector2{0, 0};
+    worldSize_ = Vector2{static_cast<float>(kStartMapW), static_cast<float>(kStartH)};
+    if (g.nodeCount() == 0) { fitView(); return; }
     Vector2 lo{g.node(0).x, g.node(0).y}, hi = lo;
     for (NodeId id = 1; id < g.nodeCount(); ++id) {
         lo.x = std::min(lo.x, g.node(id).x); lo.y = std::min(lo.y, g.node(id).y);
@@ -60,7 +74,9 @@ void Renderer::useRoadMap(const Graph& g) {
     }
     roadMin_ = lo;
     const float w = std::max(hi.x - lo.x, 1.0f), h = std::max(hi.y - lo.y, 1.0f);
-    roadScale_ = std::min((kMapW - 2 * kRoadMargin) / w, (kWindowH - 2 * kRoadMargin) / h);
+    roadScale_ = std::min((kStartMapW - 2 * kRoadMargin) / w, (kStartH - 2 * kRoadMargin) / h);
+    worldSize_ = Vector2{w * roadScale_ + 2 * kRoadMargin, h * roadScale_ + 2 * kRoadMargin};
+    fitView();
 }
 
 Vector2 Renderer::pointOf(const Graph& g, NodeId id) const {
@@ -98,8 +114,9 @@ void Renderer::drawCredit() {
     const char* text = "\xC2\xA9 OpenStreetMap contributors";   // the copyright sign in UTF-8; raylib's font has it
     const int size = 14;
     const int w = MeasureText(text, size);
-    DrawRectangle(4, kWindowH - size - 10, w + 8, size + 6, kCreditBackground);
-    DrawText(text, 8, kWindowH - size - 7, size, kCreditText);
+    const int bottom = mapHeight();
+    DrawRectangle(4, bottom - size - 10, w + 8, size + 6, kCreditBackground);
+    DrawText(text, 8, bottom - size - 7, size, kCreditText);
 }
 
 void Renderer::drawSearch(const Graph& g, const Pathfinder& pf) {
@@ -219,7 +236,8 @@ void Renderer::updateCamera() {
         const Vector2 mouse = GetMousePosition();
         camera_.target = GetScreenToWorld2D(mouse, camera_);
         camera_.offset = mouse;
-        camera_.zoom = std::clamp(camera_.zoom * (1.0f + 0.1f * wheel), kMinZoom, road_ ? kMaxRoadZoom : kMaxZoom);
+        camera_.zoom = std::clamp(camera_.zoom * (1.0f + 0.1f * wheel), fitZoom_ * kMinZoom,
+                                  fitZoom_ * (road_ ? kMaxRoadZoom : kMaxZoom));   // relative to the fitted view
     }
 
     // Pan by dragging with the right or middle mouse button
@@ -230,7 +248,7 @@ void Renderer::updateCamera() {
 }
 
 void Renderer::beginWorld() {
-    BeginScissorMode(0, 0, kMapW, kWindowH);       // never draw under the panel
+    BeginScissorMode(0, 0, mapWidth(), mapHeight());   // never draw under the panel
     BeginMode2D(camera_);
 }
 

@@ -33,8 +33,9 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
     settings_.newMap = settings_.reset = settings_.stepOnce = settings_.clearStops = settings_.solve = false;
     const bool animated = (settings_.mode == "Shortest path");   // the only mode that steps and plays
 
-    ImGui::SetNextWindowPos(ImVec2(static_cast<float>(kMapW), 0.0f));
-    ImGui::SetNextWindowSize(ImVec2(static_cast<float>(kPanelW), static_cast<float>(kWindowH)));
+    // Pinned to the right edge at full height; set every frame, so it follows a resized window
+    ImGui::SetNextWindowPos(ImVec2(static_cast<float>(mapWidth()), 0.0f));
+    ImGui::SetNextWindowSize(ImVec2(static_cast<float>(kPanelW), static_cast<float>(mapHeight())));
     ImGui::Begin("Pathfinding Visualizer", nullptr,
                  ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
 
