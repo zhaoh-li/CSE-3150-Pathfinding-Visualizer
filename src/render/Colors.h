@@ -32,5 +32,8 @@ constexpr Color kLegColors[] = {{255, 140, 0, 255}, {0, 200, 220, 255}, {230, 70
                                 {120, 220, 60, 255}, {255, 220, 40, 255}};
 constexpr Color kGridLine{0, 0, 0, 45};
 constexpr Color kMapBackground{30, 30, 36, 255};
+// Panel text
+constexpr Color kPanelAlert{255, 115, 105, 255};        // messages and "no route": kGoal is too dark on the panel
+constexpr Color kPanelHint{175, 175, 185, 255};         // greyed-out text and hints (ImGui's default is too dim)
 
 }

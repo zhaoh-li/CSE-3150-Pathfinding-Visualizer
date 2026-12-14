@@ -48,6 +48,10 @@ public:
     void setRoadTools(std::function<void()> section) { roadTools_ = std::move(section); }
     void setRouteStats(std::function<void()> section) { routeStats_ = std::move(section); }
     void setMessage(std::string text) { message_ = std::move(text); }   // W3  shown above the stats; "" = none
+    // W3  call once after rlImGuiSetup: brighter hint text, remembered as the scale-1 style
+    static void setupStyle();
+    // W3  text, spacing and buttons at this scale (from uiScale()); call between frames
+    void applyScale(float scale);
     void setSource(MapSource s) { settings_.source = s; }                // W3  e.g. back to Grid if a load fails
     // W3  one line per leg of the shown result ("1: Start -> 1  (34 s)"), set each frame; empty = no list.
     //     A clicked leg stays highlighted until it's clicked again or the result is cleared.
@@ -62,6 +66,7 @@ private:
     std::string message_;
     std::vector<std::string> legs_;
     int clickedLeg_ = -1;
+    float scale_ = 1.0f;     // W3  sizes the code sets itself (buttons, color squares) use it too
 };
 
 }

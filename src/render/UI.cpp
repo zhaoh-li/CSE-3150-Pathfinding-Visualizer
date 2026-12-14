@@ -11,16 +11,39 @@ ImVec4 toImGui(Color c) {
     return ImVec4(c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, c.a / 255.0f);
 }
 
+ImGuiStyle baseStyle;        // the style at scale 1; every scale starts again from it
+
+// Grey hint text that wraps at the panel edge instead of running off it
+void hint(const char* text) {
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("%s", text);
+    ImGui::PopStyleColor();
+}
+
 // One row of the legend: a small color square and its label
-void legendItem(const char* label, Color c) {
+void legendItem(const char* label, Color c, float scale) {
     ImGui::ColorButton(label, toImGui(c),
                        ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop |
                            ImGuiColorEditFlags_AlphaPreview,
-                       ImVec2(14, 14));
+                       ImVec2(14 * scale, 14 * scale));
     ImGui::SameLine();
     ImGui::TextUnformatted(label);
 }
 }  // namespace
+
+void UI::setupStyle() {
+    ImGui::GetStyle().Colors[ImGuiCol_TextDisabled] = toImGui(kPanelHint);
+    baseStyle = ImGui::GetStyle();
+}
+
+// ScaleAllSizes multiplies, so it always starts again from the scale-1 style
+void UI::applyScale(float scale) {
+    scale_ = scale;
+    ImGuiStyle& style = ImGui::GetStyle();
+    style = baseStyle;
+    style.ScaleAllSizes(scale);
+    style.FontScaleMain = scale;
+}
 
 void UI::setLegs(std::vector<std::string> labels) {
     legs_ = std::move(labels);
@@ -35,7 +58,7 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
 
     // Pinned to the right edge at full height; set every frame, so it follows a resized window
     ImGui::SetNextWindowPos(ImVec2(static_cast<float>(mapWidth()), 0.0f));
-    ImGui::SetNextWindowSize(ImVec2(static_cast<float>(kPanelW), static_cast<float>(mapHeight())));
+    ImGui::SetNextWindowSize(ImVec2(static_cast<float>(panelWidth()), static_cast<float>(mapHeight())));
     ImGui::Begin("Pathfinding Visualizer", nullptr,
                  ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
 
@@ -67,17 +90,17 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
 
     ImGui::SeparatorText("Playback");
     if (animated) {
-        if (ImGui::Button(settings_.playing ? "Pause" : "Play", ImVec2(80, 0)))
+        if (ImGui::Button(settings_.playing ? "Pause" : "Play", ImVec2(80 * scale_, 0)))
             settings_.playing = !settings_.playing;
-    } else if (ImGui::Button("Solve", ImVec2(80, 0))) {
+    } else if (ImGui::Button("Solve", ImVec2(80 * scale_, 0))) {
         settings_.solve = true;                          // problem modes solve all at once
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(!animated);
-    if (ImGui::Button("Step", ImVec2(80, 0))) settings_.stepOnce = true;
+    if (ImGui::Button("Step", ImVec2(80 * scale_, 0))) settings_.stepOnce = true;
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::Button("Reset", ImVec2(80, 0))) settings_.reset = true;
+    if (ImGui::Button("Reset", ImVec2(80 * scale_, 0))) settings_.reset = true;
     ImGui::BeginDisabled(!animated);
     ImGui::SliderFloat("Steps / sec", &settings_.speed, 1.0f, 200.0f, "%.0f",
                        ImGuiSliderFlags_Logarithmic);
@@ -119,19 +142,23 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
     else ImGui::RadioButton("Block road", &tool, static_cast<int>(MouseTool::BlockRoad));
     settings_.tool = static_cast<MouseTool>(tool);
     if (!grid && settings_.tool == MouseTool::BlockRoad) {
-        ImGui::TextDisabled("Click a road to block it; click again to open it.\nShift-click: add a stop.");
+        hint("Click a road to block it; click again to open it. Shift-click: add a stop.");
     } else if (!grid) {
-        ImGui::TextDisabled("Left-click: the nearest road point.\nShift-click: add a stop.");
+        hint("Left-click: the nearest road point. Shift-click: add a stop.");
     } else if (settings_.tool == MouseTool::Paint) {
-        ImGui::TextDisabled("Drag to paint. Shift-click: add a stop.");
+        hint("Drag to paint. Shift-click: add a stop.");
         if (brushSection_) brushSection_();          // D's terrain and radius controls
     } else {
-        ImGui::TextDisabled("Left-click: place it. Shift-click: add a stop.");
+        hint("Left-click: place it. Shift-click: add a stop.");
     }
     if (ImGui::Button("Clear stops", ImVec2(-1, 0))) settings_.clearStops = true;
 
     ImGui::SeparatorText("Stats");
-    if (!message_.empty()) ImGui::TextColored(toImGui(kGoal), "%s", message_.c_str());
+    if (!message_.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, toImGui(kPanelAlert));
+        ImGui::TextWrapped("%s", message_.c_str());   // wrapped: messages can be long
+        ImGui::PopStyleColor();
+    }
     const bool mst = settings_.mode == "MST";             // a tree, not a path
     const char* unit = grid ? "" : " s";                  // road maps are weighted in seconds
     switch (status_) {
@@ -139,7 +166,7 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
         case SearchStatus::Running: ImGui::TextColored(toImGui(kFrontier), "Running..."); break;
         case SearchStatus::Paused:  ImGui::TextColored(toImGui(kFrontier), "Paused"); break;
         case SearchStatus::Found:   ImGui::TextColored(toImGui(kStart), mst ? "Finished: tree built" : "Finished: path found"); break;
-        case SearchStatus::NoRoute: ImGui::TextColored(toImGui(kGoal), "Finished: no route"); break;
+        case SearchStatus::NoRoute: ImGui::TextColored(toImGui(kPanelAlert), "Finished: no route"); break;
     }
     const bool found = (status_ == SearchStatus::Found);    // cost and length only mean something then
     if (stats.nodesExpanded >= 0) ImGui::Text("Nodes expanded: %d", stats.nodesExpanded);
@@ -160,12 +187,12 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
     int hoveredLeg = -1;
     if (!legs_.empty() && !mst) {
         ImGui::SeparatorText("Legs");
-        ImGui::TextDisabled("Hover or click a leg to highlight it.");
+        hint("Hover or click a leg to highlight it.");
         const int colors = static_cast<int>(sizeof(kLegColors) / sizeof(kLegColors[0]));
         for (int i = 0; i < static_cast<int>(legs_.size()); ++i) {
             ImGui::PushID(i);
             ImGui::ColorButton("##leg", toImGui(kLegColors[i % colors]),
-                               ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop, ImVec2(14, 14));
+                               ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop, ImVec2(14 * scale_, 14 * scale_));
             ImGui::SameLine();
             if (ImGui::Selectable(legs_[i].c_str(), clickedLeg_ == i)) clickedLeg_ = (clickedLeg_ == i ? -1 : i);
             if (ImGui::IsItemHovered()) hoveredLeg = i;
@@ -176,20 +203,20 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
 
     ImGui::SeparatorText("Legend");
     if (grid) {
-        legendItem("Grass (cost 1)", kGrass);
-        legendItem("Mud (cost 3)", kMud);
-        legendItem("Water (cost 5)", kWater);
-        legendItem("Wall", kWall);
+        legendItem("Grass (cost 1)", kGrass, scale_);
+        legendItem("Mud (cost 3)", kMud, scale_);
+        legendItem("Water (cost 5)", kWater, scale_);
+        legendItem("Wall", kWall, scale_);
     } else {
-        legendItem("Road", kRoad);
-        legendItem("Footpath", kFootpath);
-        legendItem("Blocked road", kBlockedRoad);
+        legendItem("Road", kRoad, scale_);
+        legendItem("Footpath", kFootpath, scale_);
+        legendItem("Blocked road", kBlockedRoad, scale_);
     }
-    legendItem("Start", kStart);
-    legendItem("Goal", kGoal);
-    legendItem("Frontier", kFrontier);
-    legendItem("Visited", kVisited);
-    legendItem("Path", kPathColor);
+    legendItem("Start", kStart, scale_);
+    legendItem("Goal", kGoal, scale_);
+    legendItem("Frontier", kFrontier, scale_);
+    legendItem("Visited", kVisited, scale_);
+    legendItem("Path", kPathColor, scale_);
 
     ImGui::End();
     return settings_;

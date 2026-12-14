@@ -64,7 +64,14 @@ void App::run() {
     InitWindow(kStartW, kStartH, "Pathfinding Visualizer");
     SetWindowMinSize(kMinW, kMinH);
     SetTargetFPS(60);
+    // ImGui's scalable font instead of its 13 px pixel font, so the panel text stays sharp when scaled
+    rlImGuiSetLoadFontsCallback([] {
+        ImFontConfig font;
+        font.SizePixels = 13.0f;
+        ImGui::GetIO().Fonts->AddFontDefaultVector(&font);
+    });
     rlImGuiSetup(true);                            // true = ImGui's dark theme
+    UI::setupStyle();
 
     ui_.setBrushSection([this] { editor_.drawBrushControls(brush_); });
     // D's tools draw inside the panel; when one changes something, update() reacts next frame
@@ -385,6 +392,7 @@ void App::update() {
         windowW_ = GetScreenWidth();
         windowH_ = GetScreenHeight();
         renderer_.fitView();
+        ui_.applyScale(uiScale());                 // bigger panel text on taller windows
     }
     // A new map, Reset, or a different algorithm restarts the search, paused at the start.
     if (settings_.source != source_) {             // grid / walking / driving
