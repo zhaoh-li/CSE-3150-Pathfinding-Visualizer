@@ -38,6 +38,8 @@ private:
     std::optional<NodeId> nodeUnderMouse() const;  // W2  grid: the open cell under the mouse;
                                                    // W3  road map: the nearest road point
     void paintStroke(std::pair<int, int> to);      // W2  paints from the last drag position to `to`
+    void endStroke();                              // W4  a drag ended: its changes become one undo step
+    void mapEdited();                              // W4  after an undo / redo: rebuild the graph, restart
     void placeGridMarkers();                       // W3  start / goal in the grid's corners, no stops
     void resetSearch();                            // W3  drops pf_ and the result: call BEFORE a graph changes
     void setSource(MapSource s);                   // W3  grid or campus walk / drive; markers to defaults
@@ -59,6 +61,9 @@ private:
     TerrainBrush brush_;                           // W2  D's brush
     EditorPanel editor_;                           // W2  D's brush controls, shown in the panel
     std::optional<std::pair<int, int>> lastPaint_; // W2  where the current drag painted last
+    EditHistory history_;                          // W4  D's undo / redo for painting (grid map only)
+    std::optional<Map> strokeBefore_;              // W4  the map as it was when the current drag began
+    bool undoClicked_ = false;                     // W4  set by D's Undo / Redo buttons, handled in update()
     std::unique_ptr<Problem> problem_;             // W2
     std::optional<ProblemResult> result_;          // W2  the last solve, until something changes
     std::string shownMode_ = "Shortest path";      // W2  the mode last frame, to notice a switch

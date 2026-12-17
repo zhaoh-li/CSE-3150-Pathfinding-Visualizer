@@ -3,6 +3,7 @@
 #include "editor/TerrainBrush.h"
 #include "editor/Benchmark.h"
 #include "editor/RoadEditor.h"
+#include "editor/EditHistory.h"
 #include <cassert>
 #include <queue>
 #include <vector>
@@ -116,6 +117,29 @@ void contractsD() {
         auto r = re.roadAt(rg, 50, 2, 5);                       // middle of a blocked road
         assert(r && ((r->first == 0 && r->second == 1) || (r->first == 1 && r->second == 0)));
         assert(!re.roadAt(rg, 50, 50, 5));
+    }
+
+    // W4 (stretch): fromDiff holds exactly the differing cells (nullptr if none); undo then
+    // apply gives the same map; undo / redo say false when there's nothing to do; a push
+    // clears the redo list
+    {
+        Map before(4, 3), after(4, 3);
+        after.set(0, 0, Terrain::Wall);
+        after.set(3, 2, Terrain::Water);
+        std::unique_ptr<PaintCommand> c = PaintCommand::fromDiff(before, after);
+        assert(c && c->changes().size() == 2);
+        assert(!PaintCommand::fromDiff(before, before));
+        Map m = after;
+        EditHistory h;
+        assert(!h.undo(m) && !h.redo(m));
+        h.push(std::move(c));
+        assert(h.undo(m) && m.at(0, 0) == Terrain::Grass && m.at(3, 2) == Terrain::Grass);
+        assert(h.redo(m) && m.at(0, 0) == Terrain::Wall && m.at(3, 2) == Terrain::Water);
+        assert(h.undo(m));
+        Map other = m;
+        other.set(1, 1, Terrain::Mud);
+        h.push(PaintCommand::fromDiff(m, other));
+        assert(!h.canRedo());
     }
 }
 }

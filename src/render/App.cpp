@@ -73,7 +73,10 @@ void App::run() {
     rlImGuiSetup(true);                            // true = ImGui's dark theme
     UI::setupStyle();
 
-    ui_.setBrushSection([this] { editor_.drawBrushControls(brush_); });
+    ui_.setBrushSection([this] {
+        editor_.drawBrushControls(brush_);
+        if (editor_.drawUndoButtons(history_, map_)) undoClicked_ = true;   // W4: map_ changed
+    });
     // D's tools draw inside the panel; when one changes something, update() reacts next frame
     ui_.setGridTools([this] { if (editor_.drawFileButtons(map_)) gridMapLoaded_ = true; });
     ui_.setRoadTools([this] {
@@ -106,6 +109,8 @@ void App::newGridMap() {
     for (const auto& g : generators_)
         if (g->name() == settings_.mapType) generator_ = g.get();
     map_ = generator_->generate(kMapCols, kMapRows, seed_++);
+    history_.clear();                              // W4: the old edits belong to the old map
+    strokeBefore_.reset();
     // Start and goal go in the inside corners. If a corner is cut off from the largest open
     // area (common in caves), it moves to the nearest cell that is connected (D's helper).
     map_.set(1, 1, Terrain::Grass);
@@ -297,12 +302,12 @@ RunStats App::shownStats() const {
 void App::handleInput() {
     // The camera only reacts when the mouse is over the map, not over the panel
     const bool overPanel = ImGui::GetIO().WantCaptureMouse || GetMouseX() >= mapWidth();
-    if (overPanel) { lastPaint_.reset(); return; }   // a drag that leaves the map ends there
+    if (overPanel) { endStroke(); return; }        // a drag that leaves the map ends there
     renderer_.updateCamera();
 
     const bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
     if (settings_.tool == MouseTool::Paint && !shift && !roadMap_) {
-        if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) { lastPaint_.reset(); return; }
+        if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) { endStroke(); return; }
         if (const auto cell = cellUnderMouse()) paintStroke(*cell);
         return;
     }
@@ -350,6 +355,7 @@ std::optional<NodeId> App::nodeUnderMouse() const {
 }
 
 void App::paintStroke(std::pair<int, int> to) {
+    if (!lastPaint_ && !strokeBefore_) strokeBefore_ = map_;   // W4: a new drag; remember the map for undo
     const std::pair<int, int> from = lastPaint_.value_or(to);
     if (lastPaint_ && from == to) return;          // still on the same cell: nothing new to paint
     lastPaint_ = to;
@@ -384,6 +390,31 @@ void App::paintStroke(std::pair<int, int> to) {
     pausePlayback();
 }
 
+// W4: one drag is one undo step. The map before the drag and the map now differ in exactly the
+// cells it painted (including any start / goal cell it put back), and D's PaintCommand keeps those.
+void App::endStroke() {
+    lastPaint_.reset();
+    if (!strokeBefore_) return;
+    history_.push(PaintCommand::fromDiff(*strokeBefore_, map_));   // nothing is pushed if nothing changed
+    strokeBefore_.reset();
+}
+
+// W4: an undo or redo changed map_. Handled like painting: the old search goes first, then the
+// graph is rebuilt. Start or goal may now sit on a wall (if they were moved onto a cell that the
+// undone stroke had opened), so they move to the nearest open cell, as on a loaded map.
+void App::mapEdited() {
+    resetSearch();
+    graph_ = map_.toGraph();
+    for (NodeId* marker : {&start_, &goal_}) {
+        const auto [x, y] = graph_.cell(*marker);
+        if (map_.at(x, y) != Terrain::Wall) continue;
+        const auto [nx, ny] = mainAreaCellNear(map_, x, y);
+        *marker = graph_.id(nx, ny);
+    }
+    restartSearch();
+    pausePlayback();
+}
+
 void App::update() {
     // F11: borderless fullscreen on / off. Any change of window size refits the map. The size is
     // compared each frame rather than trusting a resize event, which some window systems send late.
@@ -399,8 +430,23 @@ void App::update() {
         setSource(settings_.source);
         return;
     }
+    // W4: undo / redo, from D's buttons or the keyboard (grid map only; not while typing a file name)
+    const bool ctrl = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
+    const bool shiftKey = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+    if (!roadMap_ && ctrl && !ImGui::GetIO().WantTextInput) {
+        endStroke();                               // a drag still going counts as finished first
+        if (IsKeyPressed(KEY_Z) && !shiftKey && history_.undo(map_)) undoClicked_ = true;
+        else if ((IsKeyPressed(KEY_Y) || (IsKeyPressed(KEY_Z) && shiftKey)) && history_.redo(map_)) undoClicked_ = true;
+    }
+    if (undoClicked_) {
+        undoClicked_ = false;
+        mapEdited();
+        return;
+    }
     if (gridMapLoaded_) {                          // D's Load button replaced map_
         gridMapLoaded_ = false;
+        history_.clear();                          // W4: the old edits belong to the old map
+        strokeBefore_.reset();
         resetSearch();                             // before graph_ is rebuilt
         graph_ = map_.toGraph();
         renderer_.useGrid(map_);                   // a loaded map of another size is refitted

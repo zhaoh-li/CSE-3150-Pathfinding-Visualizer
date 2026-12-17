@@ -1,6 +1,8 @@
 #include "contracts/Contracts.h"
 #include "gen/Generator.h"
 #include "editor/Benchmark.h"
+#include "editor/EditHistory.h"
+#include "editor/TerrainBrush.h"
 #include "editor/RoadEditor.h"
 #include "core/Algorithm.h"
 #include "core/FindPath.h"
@@ -8,6 +10,7 @@
 #include <cmath>
 #include <cassert>
 #include <iostream>
+#include <memory>
 
 // A generator whose maps are all wall: only the two corners the benchmark opens are open
 class WalledOff : public pf::MapGenerator {
@@ -138,6 +141,84 @@ static void testMainAreaCellNear() {
     }
 }
 
+// W4 (stretch): undo / redo. A stroke is the difference between the map before and after it.
+static bool sameMap(const pf::Map& a, const pf::Map& b) {
+    if (a.width() != b.width() || a.height() != b.height()) return false;
+    for (int y = 0; y < a.height(); ++y)
+        for (int x = 0; x < a.width(); ++x)
+            if (a.at(x, y) != b.at(x, y)) return false;
+    return true;
+}
+
+static void testUndoRedo() {
+    const pf::Map original = pf::RandomWallGenerator().generate(12, 9, 3);
+    pf::Map m = original;
+    pf::TerrainBrush brush;
+
+    // fromDiff keeps exactly the changed cells, including the last row and column
+    brush.setTerrain(pf::Terrain::Water);
+    brush.setRadius(1);
+    brush.paint(m, 5, 4);
+    m.set(11, 8, pf::Terrain::Mud);                     // the bottom-right corner (a wall before)
+    const pf::Map afterFirst = m;
+    std::unique_ptr<pf::PaintCommand> first = pf::PaintCommand::fromDiff(original, m);
+    assert(first);
+    int changed = 0;
+    for (int y = 0; y < 9; ++y)
+        for (int x = 0; x < 12; ++x) changed += original.at(x, y) != m.at(x, y);
+    assert(static_cast<int>(first->changes().size()) == changed && changed >= 2);
+    assert(!pf::PaintCommand::fromDiff(m, m));          // nothing changed: no command
+    assert(!pf::PaintCommand::fromDiff(m, pf::Map(3, 3)));   // different sizes: no command
+
+    // undo then apply gives the map back, cell for cell
+    first->undo(m);
+    assert(sameMap(m, original));
+    first->apply(m);
+    assert(sameMap(m, afterFirst));
+
+    // The history: push, undo, redo; a new push clears the redo list
+    pf::EditHistory h;
+    assert(!h.canUndo() && !h.canRedo() && !h.undo(m) && !h.redo(m));
+    h.push(std::move(first));
+    brush.setTerrain(pf::Terrain::Wall);
+    brush.setRadius(0);
+    const pf::Map beforeSecond = m;
+    brush.paint(m, 2, 2);
+    brush.paint(m, 3, 2);
+    const pf::Map afterSecond = m;
+    h.push(pf::PaintCommand::fromDiff(beforeSecond, m));
+    h.push(nullptr);                                    // an empty stroke is ignored
+    assert(h.undo(m) && sameMap(m, beforeSecond));
+    assert(h.undo(m) && sameMap(m, original));
+    assert(!h.undo(m) && h.canRedo());
+    assert(h.redo(m) && sameMap(m, afterFirst));
+    assert(h.redo(m) && sameMap(m, afterSecond) && !h.canRedo());
+    assert(h.undo(m) && h.canRedo());
+    m.set(7, 7, pf::Terrain::Mud);                      // a new edit after an undo...
+    h.push(pf::PaintCommand::fromDiff(afterFirst, m));
+    assert(!h.canRedo() && !h.redo(m));                 // ...means the undone one can't come back
+
+    // At most kMaxSteps edits; the oldest are forgotten first
+    pf::EditHistory capped;
+    pf::Map c(3, 1);
+    for (int i = 0; i < static_cast<int>(pf::EditHistory::kMaxSteps) + 5; ++i) {
+        const pf::Map before = c;
+        c.set(i % 3, 0, c.at(i % 3, 0) == pf::Terrain::Mud ? pf::Terrain::Grass : pf::Terrain::Mud);
+        capped.push(pf::PaintCommand::fromDiff(before, c));
+    }
+    int undos = 0;
+    while (capped.undo(c)) ++undos;
+    assert(undos == static_cast<int>(pf::EditHistory::kMaxSteps));
+    // The 5 oldest flips were dropped, so undoing everything leaves the map as it was after them
+    pf::Map expected(3, 1);
+    for (int i = 0; i < 5; ++i)
+        expected.set(i % 3, 0, expected.at(i % 3, 0) == pf::Terrain::Mud ? pf::Terrain::Grass : pf::Terrain::Mud);
+    assert(sameMap(c, expected));
+    capped.clear();
+    assert(!capped.canUndo() && !capped.canRedo());
+    std::cout << "Undo / redo tests passed.\n";
+}
+
 int main() {
     pf::contractsD();
     pf::RandomWallGenerator random;
@@ -156,5 +237,6 @@ int main() {
     testMainAreaCellNear();
     testBenchmark();
     testRoadEditor();
+    testUndoRedo();
     std::cout << "All map and brush tests passed.\n";
 }
