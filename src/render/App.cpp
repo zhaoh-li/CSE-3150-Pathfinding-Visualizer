@@ -3,7 +3,6 @@
 #include "Colors.h"
 #include "Layout.h"
 #include "core/Algorithm.h"
-#include "problems/Tour.h"
 #include "geo/OsmLoader.h"
 #include "geo/Places.h"
 #include "imgui.h"
@@ -254,12 +253,6 @@ std::vector<std::string> App::legLabels() const {
 
 void App::solveProblem() {
     clearResult();
-    // The exact tour tries every order, so it has a limit (the start counts as a stop)
-    if (settings_.mode == "Tour (exact)" && 1 + static_cast<int>(stops_.size()) > TourProblem::kMaxExactStops) {
-        message_ = "Exact tour: at most " + std::to_string(TourProblem::kMaxExactStops - 1) +
-                   " stops plus the start. Try nearest neighbor.";
-        return;
-    }
     problem_ = problemFactory().create(settings_.mode);
     if (!problem_) return;
     // Each problem gets its own pathfinder, separate from the animated one (MST ignores it)
@@ -271,6 +264,21 @@ void App::solveProblem() {
         visit.push_back(start_);
         visit.insert(visit.end(), stops_.begin(), stops_.end());
         if (!isTour(settings_.mode)) visit.push_back(goal_);
+    }
+    // W4: some modes have a stop limit (B's maxStops(), the start included). Above it, say so and
+    // name the modes that could take this many, instead of solving to an empty result.
+    const int limit = problem_->maxStops();
+    if (limit >= 0 && static_cast<int>(visit.size()) > limit) {
+        std::string others;
+        for (const std::string& name : problemFactory().names()) {
+            if (name == settings_.mode || !isTour(name) || !isTour(settings_.mode)) continue;
+            const int theirs = problemFactory().create(name)->maxStops();
+            if (theirs < 0 || theirs >= static_cast<int>(visit.size())) others += (others.empty() ? "" : " or ") + name;
+        }
+        message_ = settings_.mode + ": at most " + std::to_string(limit - 1) + " stops plus the start." +
+                   (others.empty() ? "" : " Try " + others + ".");
+        problem_.reset();
+        return;
     }
     problem_->setStops(visit);
     result_ = problem_->solve(activeGraph());
