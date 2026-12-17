@@ -21,14 +21,14 @@ static void testBenchmark() {
     pf::MazeGenerator maze;
     pf::Benchmark bench;
     const std::vector<pf::BenchmarkRow> rows = bench.run(maze, 5, 15);
-    assert(rows.size() == 5 && rows[0].algorithm == "A*");
+    assert(rows.size() == 6 && rows[0].algorithm == "A*");   // W4: + Bidirectional
     double dijkstraCost = 0;
     for (const pf::BenchmarkRow& r : rows) {
         assert(r.successes == 5 && r.avgCost > 0 && r.avgExpanded > 0 && r.avgMicros > 0);
         if (r.algorithm == "Dijkstra") dijkstraCost = r.avgCost;
     }
     for (const pf::BenchmarkRow& r : rows)
-        if (r.algorithm == "A*" || r.algorithm == "BFS") assert(r.avgCost == dijkstraCost);   // all shortest
+        if (r.algorithm == "A*" || r.algorithm == "BFS" || r.algorithm == "Bidirectional") assert(r.avgCost == dijkstraCost);   // all shortest
 
     // Only the two corners are open, as one-cell areas: the goal moves onto the start's cell, and
     // that counts as a failure, not as a route of cost 0

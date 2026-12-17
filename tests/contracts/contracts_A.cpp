@@ -159,5 +159,33 @@ void contractsA() {
             assert(!findPath(*pf, g, 0, 2).empty());
         }
     }
+
+    // W4 (stretch): Bidirectional costs the same as Dijkstra, ignores weight and scale, and
+    // follows one-way edges the right way round when it searches back from the goal.
+    // One-way graph: s=0 -> 1 -> 4=t costs 10 in 2 edges (where the two sides meet first);
+    // 0 -> 2 -> 3 -> 5 -> 4 costs 8 in 4 edges (the cheapest); 4 -> 0 costs 1 but goes the
+    // wrong way, so a backward search over outgoing edges would take it.
+    {
+        Graph g;
+        for (int i = 0; i < 6; ++i) g.addNode();
+        g.addEdge(0, 1, 5);
+        g.addEdge(1, 4, 5);
+        g.addEdge(0, 2, 2);
+        g.addEdge(2, 3, 2);
+        g.addEdge(3, 5, 2);
+        g.addEdge(5, 4, 2);
+        g.addEdge(4, 0, 1);
+        std::unique_ptr<Pathfinder> both = PathfinderFactory::create("Bidirectional");
+        assert(both);
+        both->setWeight(5);                                  // both do nothing
+        both->setHeuristicScale(3);
+        assert((findPath(*both, g, 0, 4) == Path{0, 2, 3, 5, 4}));
+        assert(both->stats().pathCost == 8 && both->stats().pathLength == 4);
+        assert((findPath(*both, g, 4, 1) == Path{4, 0, 1}));   // the other way only via 4 -> 0
+        assert(both->stats().pathCost == 6);
+        assert(!findPath(*both, g, 1, 2).empty());           // 1 -> 4 -> 0 -> 2
+        g.setEdgeBlocked(4, 0, true);                        // blocked edges are left out too
+        assert(findPath(*both, g, 4, 1).empty());
+    }
 }
 }

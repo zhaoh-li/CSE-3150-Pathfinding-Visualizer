@@ -4,12 +4,14 @@
 #include "core/MinHeap.h"
 #include "core/Timer.h"
 #include "gen/Generator.h"
+#include "geo/OsmLoader.h"
 #include <cassert>
 #include <chrono>
 #include <cmath>
 #include <iostream>
 #include <memory>
 #include <queue>
+#include <optional>
 #include <random>
 #include <string>
 #include <thread>
@@ -261,12 +263,18 @@ static void testTiming() {
 }
 
 // Every expanded node ends up Visited or Path, so a node expanded twice would make
-// nodesExpanded larger than the number of such nodes
+// nodesExpanded larger than the number of such nodes.
+// W4: Bidirectional can finish with a path node only reached, never expanded (where the two
+// sides meet, or the goal), so for it the count lies between the Visited and the Visited + Path nodes.
 static bool expandedEachNodeOnce(const Pathfinder& pf, const Graph& g) {
-    int done = 0;
-    for (NodeId id = 0; id < g.nodeCount(); ++id)
-        if (pf.state(id) == NodeState::Visited || pf.state(id) == NodeState::Path) ++done;
-    return done == pf.stats().nodesExpanded;
+    int visited = 0, onPath = 0;
+    for (NodeId id = 0; id < g.nodeCount(); ++id) {
+        if (pf.state(id) == NodeState::Visited) ++visited;
+        if (pf.state(id) == NodeState::Path) ++onPath;
+    }
+    const int expanded = pf.stats().nodesExpanded;
+    if (pf.name() == "Bidirectional") return visited <= expanded && expanded <= visited + onPath;
+    return expanded == visited + onPath;
 }
 
 // 20 seeded random-wall maps with mud and water scattered on them, so cost and steps differ
@@ -294,7 +302,7 @@ static void testSeededMaps() {
         const Cost best = dijkstra.stats().pathCost;
         const int expanded = dijkstra.stats().nodesExpanded;
 
-        // All five agree on whether a route exists, none beats Dijkstra, none expands a node twice
+        // All of them agree on whether a route exists, none beats Dijkstra, none expands a node twice
         for (const std::string& name : PathfinderFactory::names()) {
             std::unique_ptr<Pathfinder> pf = PathfinderFactory::create(name);
             assert(findPath(*pf, g, start, goal).empty() == !route);
@@ -329,7 +337,7 @@ static void testSeededMaps() {
 // Every name in names() can be created; an unknown name gives nullptr
 static void testFactory() {
     std::vector<std::string> names = PathfinderFactory::names();
-    assert((names == std::vector<std::string>{"A*", "BFS", "DFS", "Dijkstra", "Greedy"}));
+    assert((names == std::vector<std::string>{"A*", "BFS", "Bidirectional", "DFS", "Dijkstra", "Greedy"}));
     for (const std::string& name : names) {
         std::unique_ptr<Pathfinder> pf = PathfinderFactory::create(name);
         assert(pf && pf->name() == name);
@@ -461,6 +469,96 @@ static void testHeuristicScale() {
     }
 }
 
+// A path that really runs start -> goal over edges that exist, costing what stats() says
+static bool realPath(const Graph& g, const Path& p, NodeId start, NodeId goal, Cost cost) {
+    if (p.empty() || p.front() != start || p.back() != goal) return false;
+    Cost total = 0;
+    for (std::size_t i = 1; i < p.size(); ++i) {
+        bool found = false;
+        for (const Edge& e : g.neighbors(p[i - 1]))
+            if (e.to == p[i]) { total += e.weight; found = true; break; }
+        if (!found) return false;
+    }
+    return std::fabs(total - cost) < 1e-3f;
+}
+
+// Bidirectional finds a route exactly when Dijkstra does, at the same cost
+static void sameAsDijkstra(const Graph& g, NodeId start, NodeId goal) {
+    Dijkstra dijkstra;
+    Bidirectional both;
+    const Path d = findPath(dijkstra, g, start, goal);
+    const Path b = findPath(both, g, start, goal);
+    assert(d.empty() == b.empty());
+    if (b.empty()) return;
+    assert(std::fabs(both.stats().pathCost - dijkstra.stats().pathCost) < 1e-3f * (1 + dijkstra.stats().pathCost));
+    assert(realPath(g, b, start, goal, both.stats().pathCost));
+    assert(both.stats().pathLength == static_cast<int>(b.size()) - 1);
+    assert(expandedEachNodeOnce(both, g));               // no node expanded by both sides
+}
+
+// W4 (stretch): bidirectional search against Dijkstra on one-way graphs, grids, a blocked
+// edge and the real campus (walking, and driving with its one-way roads)
+static void testBidirectional() {
+    // 300 small random graphs with one-way edges: a backward search that followed edges the
+    // wrong way round, or stopped at the first meeting, would get some of these wrong
+    std::mt19937 rng(7);
+    int routes = 0;
+    for (int round = 0; round < 300; ++round) {
+        Graph g;
+        const int n = 6 + static_cast<int>(rng() % 25);
+        for (int i = 0; i < n; ++i) g.addNode(static_cast<float>(i), 0);
+        const int edges = n * (1 + static_cast<int>(rng() % 3));
+        for (int i = 0; i < edges; ++i)
+            g.addEdge(static_cast<NodeId>(rng() % n), static_cast<NodeId>(rng() % n), static_cast<Cost>(1 + rng() % 9));
+        const NodeId s = static_cast<NodeId>(rng() % n), t = static_cast<NodeId>(rng() % n);
+        sameAsDijkstra(g, s, t);
+        Dijkstra d;
+        if (s != t && !findPath(d, g, s, t).empty()) ++routes;
+    }
+    assert(routes >= 100);                               // most rounds really have a route to check
+
+    // The seeded grid maps, corner to corner, plus one blocked edge on the route
+    int fewer = 0;
+    long dijkstraTotal = 0, bothTotal = 0;
+    for (unsigned seed = 1; seed <= 20; ++seed) {
+        Map map = RandomWallGenerator().generate(40, 30, seed);
+        std::mt19937 terrain(seed);
+        for (int y = 1; y < 29; ++y)
+            for (int x = 1; x < 39; ++x)
+                if (map.at(x, y) != Terrain::Wall && terrain() % 3 == 0) map.set(x, y, Terrain::Mud);
+        map.set(1, 1, Terrain::Grass);
+        map.set(38, 28, Terrain::Grass);
+        GridGraph g = map.toGraph();
+        const NodeId s = g.id(1, 1), t = g.id(38, 28);
+        sameAsDijkstra(g, s, t);
+        Dijkstra d;
+        Bidirectional b;
+        const Path route = findPath(d, g, s, t);
+        findPath(b, g, s, t);
+        if (b.stats().nodesExpanded < d.stats().nodesExpanded) ++fewer;
+        dijkstraTotal += d.stats().nodesExpanded;
+        bothTotal += b.stats().nodesExpanded;
+        if (route.size() > 4) {
+            g.setEdgeBlocked(route[2], route[3], true);  // one direction only: the backward
+            sameAsDijkstra(g, s, t);                     // search must not use it either
+        }
+    }
+    std::cout << "Bidirectional expanded fewer nodes than Dijkstra on " << fewer << " of 20 maps (" << bothTotal
+              << " vs " << dijkstraTotal << " in total)\n";
+    // Two searches that meet in the middle cover about half the area of one (here 55%). A
+    // search that only ever went forward would still be right, but save nothing.
+    assert(fewer >= 10 && bothTotal * 10 <= dijkstraTotal * 8);
+
+    // The campus, read from the pathfinder folder (ctest runs this test there)
+    for (TravelMode mode : {TravelMode::Walk, TravelMode::Drive}) {
+        std::optional<RoadMap> campus = OsmLoader::load("data/uconn_storrs_roads.json", mode);
+        assert(campus);
+        const NodeId n = campus->graph.nodeCount();
+        for (NodeId i = 0; i < 10; ++i) sameAsDijkstra(campus->graph, (i * 7919) % n, (i * 104729 + 13) % n);
+    }
+    std::cout << "Bidirectional matches Dijkstra on 300 one-way graphs, 20 maps and the campus\n";
+}
+
 int main() {
     testStraightLine();
     testUnreachable();
@@ -482,5 +580,6 @@ int main() {
     testBlocking();
     testMinHeap();
     testHeuristicScale();
+    testBidirectional();
     std::cout << "test_core: all passed\n";
 }

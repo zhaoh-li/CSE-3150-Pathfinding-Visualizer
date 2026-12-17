@@ -122,16 +122,16 @@ int main(int argc, char** argv) {
     std::cout << "\nStart S = (1, 1), goal G = (" << width - 2 << ", " << height - 2 << ")\n\n";
 
     // ---- Every algorithm, start to goal ----
-    std::printf("  %-9s %6s %8s %9s %10s\n", "Algorithm", "Cost", "Length", "Expanded", "Time (us)");
+    std::printf("  %-13s %6s %8s %9s %10s\n", "Algorithm", "Cost", "Length", "Expanded", "Time (us)");
     Path dijkstraPath;
     for (const std::string& name : PathfinderFactory::names()) {
         std::unique_ptr<Pathfinder> pf = PathfinderFactory::create(name);
         const Path path = findPath(*pf, graph, start, goal);
         const RunStats& s = pf->stats();
         if (path.empty())
-            std::printf("  %-9s %6s\n", name.c_str(), "-");
+            std::printf("  %-13s %6s\n", name.c_str(), "-");
         else
-            std::printf("  %-9s %6.0f %8d %9d %10.0f\n", name.c_str(), static_cast<double>(s.pathCost),
+            std::printf("  %-13s %6.0f %8d %9d %10.0f\n", name.c_str(), static_cast<double>(s.pathCost),
                         s.pathLength, s.nodesExpanded, s.micros);
         if (name == "Dijkstra") dijkstraPath = path;
     }
