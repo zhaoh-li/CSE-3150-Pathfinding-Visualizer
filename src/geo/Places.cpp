@@ -34,12 +34,22 @@ RouteStats Places::describe(const RoadMap& m, const Path& p, TravelMode /*mode*/
     RouteStats stats;
     for (std::size_t i = 1; i < p.size(); ++i) {
         const NodeId a = p[i - 1], b = p[i];
-        stats.meters += RoadGraphBuilder::haversine(m.coords[a], m.coords[b]);
+        const double meters = RoadGraphBuilder::haversine(m.coords[a], m.coords[b]);
+        stats.meters += meters;
         for (const Edge& e : m.graph.neighbors(a))
             if (e.to == b) { stats.seconds += e.weight; break; }
         const auto street = m.streetOf.find({a, b});
         if (street != m.streetOf.end() && (stats.streets.empty() || stats.streets.back() != street->second))
             stats.streets.push_back(street->second);
+
+        // W4 turn-by-turn: the same street as the last step makes that step longer; a new street
+        // starts a new step. An edge with no name stays in the current step, so the steps always
+        // add up to the whole distance.
+        if (street != m.streetOf.end() && (stats.steps.empty() || stats.steps.back().street != street->second))
+            stats.steps.push_back(DirectionStep{street->second, 0});
+        else if (stats.steps.empty())
+            stats.steps.push_back(DirectionStep{"Unnamed road", 0});
+        stats.steps.back().meters += meters;
     }
     return stats;
 }

@@ -5,10 +5,18 @@
 
 namespace pf {
 
+// One line of turn-by-turn directions: a run of edges on the same street
+struct DirectionStep {                                              // W4 (stretch)
+    std::string street;                                             // from RoadMap::streetOf, e.g. "Footpath"
+    double meters = 0;                                              // this stretch's length, from real positions
+};
+
 struct RouteStats {                                                 // W3
     double meters = 0;                                              // from real positions (coords)
     double seconds = 0;                                             // from edge weights
     std::vector<std::string> streets;                               // in order, repeats in a row merged
+    std::vector<DirectionStep> steps;                               // W4  same street in a row = one step;
+                                                                    //     their meters add up to meters
 };
 
 class Places {
