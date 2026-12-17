@@ -601,14 +601,13 @@ void App::drawRace(const Graph& g) {
 
 // W4: each tile's name, "N nodes, cost X" and badge. Call inside the ImGui frame.
 void App::drawRaceLabels() {
-    static const char* const kPlaces[] = {"", "1st", "2nd", "3rd", "4th", "5th", "6th"};
     for (int i = 0; i < race_.size(); ++i) {
         const Pathfinder& r = race_.runner(i);
         std::string detail = std::to_string(r.stats().nodesExpanded) + " nodes";
         if (race_.done(i))
             detail += r.path().empty() ? ", no route" : ", cost " + std::to_string(std::lround(r.stats().pathCost));
         const int place = race_.place(i);
-        std::string badge = place >= 1 && place <= 6 ? std::string(kPlaces[place]) + " to finish" : "";
+        std::string badge = place >= 1 ? ordinal(place) + " to finish" : "";
         if (race_.cheapest(i)) badge += ", cheapest";
         const Color color = race_.cheapest(i) ? kFrontier : place == 1 ? kStart : kCreditText;
         renderer_.drawRaceLabel(i, r.name(), detail, badge, color);

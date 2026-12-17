@@ -40,8 +40,8 @@ public:
     //     grid (left to right, then down); every tile shares one camera, so they zoom and pan together.
     void beginWorld(int tile = 0);
     void endWorld();
-    // W4  race mode: split the map area into this many tiles (1 = no split): 2 and 3 side by side,
-    //     4 as 2 x 2, 5-6 as 3 x 2. Refits the view when the count changes.
+    // W4  race mode: split the map area into this many tiles (1 = no split): up to 3 side by side,
+    //     then a near-square grid (4 = 2 x 2, 5-6 = 3 x 2, 7-9 = 3 x 3, ...). Refits when the grid changes.
     void setTiles(int count);
     void drawDividers();                                                 // W4  the lines between the tiles
     // W4  a label in a tile's top-left corner (screen space): a title, a detail line and an

@@ -2,6 +2,7 @@
 
 #include "Colors.h"
 #include "Layout.h"
+#include "RaceView.h"
 #include "imgui.h"
 #include <algorithm>
 #include <cmath>
@@ -204,13 +205,12 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
         ImGui::TableSetupColumn("Cost");
         ImGui::TableSetupColumn("Time (us)");
         ImGui::TableHeadersRow();
-        static const char* const kPlaces[] = {"-", "1st", "2nd", "3rd", "4th", "5th", "6th"};
         for (const RaceRow& r : raceStats_) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(r.name.c_str());
             ImGui::TableNextColumn();
-            ImGui::TextUnformatted(r.place >= 0 && r.place <= 6 ? kPlaces[r.place] : "-");
+            ImGui::TextUnformatted(r.place >= 1 ? ordinal(r.place).c_str() : "-");
             ImGui::TableNextColumn();
             ImGui::Text("%d", r.stats.nodesExpanded);
             ImGui::TableNextColumn();

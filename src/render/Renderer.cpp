@@ -6,6 +6,7 @@
 #include "raymath.h"
 #include <algorithm>
 #include <cfloat>
+#include <cmath>
 #include <string>
 #include <utility>
 
@@ -272,8 +273,11 @@ Vector2 Renderer::localMouse(Vector2 mouse) const {
 }
 
 void Renderer::setTiles(int count) {
-    const int cols = count <= 1 ? 1 : count == 4 ? 2 : std::min(count, 3);
-    const int rows = count <= 3 ? 1 : 2;
+    // Up to 3 in one row; beyond that a near-square grid: 4 -> 2 x 2, 5-6 -> 3 x 2, 7-9 -> 3 x 3,
+    // 10-12 -> 4 x 3, and so on. A last row that isn't full leaves the rest of it empty.
+    count = std::max(count, 1);
+    const int cols = count <= 3 ? count : static_cast<int>(std::ceil(std::sqrt(static_cast<double>(count))));
+    const int rows = (count + cols - 1) / cols;
     if (cols == cols_ && rows == rows_) return;
     cols_ = cols;
     rows_ = rows;
@@ -287,8 +291,8 @@ void Renderer::drawDividers() {
 
 void Renderer::drawRaceLabel(int tile, const std::string& title, const std::string& detail,
                              const std::string& badge, Color badgeColor) {
-    // A little smaller when three tiles share a row, so the label fits a narrow tile
-    const float size = (cols_ >= 3 ? 15.0f : 17.0f) * uiScale();
+    // Smaller as more tiles share a row, so the label fits a narrow tile
+    const float size = (cols_ <= 2 ? 17.0f : cols_ == 3 ? 15.0f : 13.0f) * uiScale();
     std::vector<TextLine> lines{{title, kCreditText}, {detail, kCreditText}};
     if (!badge.empty()) lines.push_back({badge, badgeColor});
     const Vector2 corner = tileCorner(tile);

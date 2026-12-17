@@ -6,6 +6,9 @@
 
 namespace pf {
 
+// A place as text: 1 -> "1st", 2 -> "2nd", 11 -> "11th", 22 -> "22nd". 0 or less -> "".
+std::string ordinal(int n);
+
 // Race mode (W4 stretch): the algorithms the user ticked, on the same graph, start and goal,
 // stepped together one node each per tick. Only the race itself lives here; the App draws every
 // racer through the Renderer, like everything else, so this class has no raylib code.

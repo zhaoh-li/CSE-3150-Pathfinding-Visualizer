@@ -4,6 +4,14 @@
 
 namespace pf {
 
+std::string ordinal(int n) {
+    if (n <= 0) return "";
+    const int lastTwo = n % 100, last = n % 10;
+    const char* suffix = (lastTwo >= 11 && lastTwo <= 13) ? "th"     // 11th, 12th, 13th, 111th
+                       : last == 1 ? "st" : last == 2 ? "nd" : last == 3 ? "rd" : "th";
+    return std::to_string(n) + suffix;
+}
+
 void RaceView::start(const Graph& g, std::vector<std::unique_ptr<Pathfinder>> racers, NodeId start, NodeId goal) {
     runners_ = std::move(racers);
     steps_.assign(runners_.size(), 0);
