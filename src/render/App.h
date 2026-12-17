@@ -51,7 +51,8 @@ private:
     std::vector<std::string> legLabels() const;    // W3  the panel's Legs list
     bool racing() const;                           // W4  race mode is on
     bool stepSearch();                             // W4  one step of the search (or every racer); false when done
-    void drawRace(const Graph& g);                 // W4  one tile per racer, the dividers and the labels
+    void drawRace(const Graph& g);                 // W4  one tile per racer and the dividers
+    void drawRaceLabels();                         // W4  a label per tile (inside the ImGui frame)
 
     Map map_;                                      // W1
     GridGraph graph_{0, 0};                        // W1

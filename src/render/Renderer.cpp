@@ -2,8 +2,10 @@
 
 #include "Colors.h"
 #include "Layout.h"
+#include "imgui.h"
 #include "raymath.h"
 #include <algorithm>
+#include <cfloat>
 #include <string>
 #include <utility>
 
@@ -15,6 +17,34 @@ constexpr float kMaxZoom = 4.0f;
 constexpr float kMaxRoadZoom = 24.0f;        // road maps need more: campus paths are a few meters apart
 constexpr float kGridLineZoom = 2.0f;        // grid lines only once zoomed in this far
 constexpr float kRoadMargin = 20.0f;         // empty border around a road map, in world pixels
+
+// W4: on-map text (the credit, race labels) goes through ImGui's background layer, so it uses the
+// panel's scalable font and stays sharp at any size. raylib's built-in font is a 10-pixel bitmap
+// that blurs when stretched. Lines are drawn top to bottom on a dark box. Call inside the ImGui frame.
+struct TextLine {
+    std::string text;
+    Color color;
+};
+
+ImU32 imColor(Color c) { return IM_COL32(c.r, c.g, c.b, c.a); }
+
+// Returns the box's height, so a caller can place it from the bottom
+float boxHeight(float size, std::size_t lines, float pad, float gap) {
+    return static_cast<float>(lines) * (size + gap) - gap + 2 * pad;
+}
+
+void drawTextBox(ImVec2 corner, float size, const std::vector<TextLine>& lines) {
+    const float pad = 0.4f * size, gap = 0.25f * size;
+    ImFont* font = ImGui::GetFont();
+    float w = 0;
+    for (const TextLine& l : lines) w = std::max(w, font->CalcTextSizeA(size, FLT_MAX, 0.0f, l.text.c_str()).x);
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    dl->AddRectFilled(corner, ImVec2(corner.x + w + 2 * pad, corner.y + boxHeight(size, lines.size(), pad, gap)),
+                      imColor(kLabelBackground), 0.2f * size);
+    for (std::size_t i = 0; i < lines.size(); ++i)
+        dl->AddText(font, size, ImVec2(corner.x + pad, corner.y + pad + static_cast<float>(i) * (size + gap)),
+                    imColor(lines[i].color), lines[i].text.c_str());
+}
 
 Color terrainColor(Terrain t) {
     switch (t) {
@@ -111,12 +141,9 @@ void Renderer::drawGraph(const RoadMap& m) {
 
 void Renderer::drawCredit() {
     // OpenStreetMap's license asks for this credit wherever the map is shown
-    const char* text = "\xC2\xA9 OpenStreetMap contributors";   // the copyright sign in UTF-8; raylib's font has it
-    const int size = 14;
-    const int w = MeasureText(text, size);
-    const int bottom = mapHeight();
-    DrawRectangle(4, bottom - size - 10, w + 8, size + 6, kCreditBackground);
-    DrawText(text, 8, bottom - size - 7, size, kCreditText);
+    const float size = 14.0f * uiScale();
+    const std::vector<TextLine> lines{{"\xC2\xA9 OpenStreetMap contributors", kCreditText}};   // the copyright sign in UTF-8
+    drawTextBox(ImVec2(4.0f, static_cast<float>(mapHeight()) - 4.0f - boxHeight(size, 1, 0.4f * size, 0)), size, lines);
 }
 
 void Renderer::drawSearch(const Graph& g, const Pathfinder& pf) {
@@ -260,17 +287,12 @@ void Renderer::drawDividers() {
 
 void Renderer::drawRaceLabel(int tile, const std::string& title, const std::string& detail,
                              const std::string& badge, Color badgeColor) {
-    // Smaller text when three tiles share a row, so the label fits a narrow tile
-    const int size = static_cast<int>((cols_ >= 3 ? 14 : 16) * uiScale()), pad = 6, gap = 4;
+    // A little smaller when three tiles share a row, so the label fits a narrow tile
+    const float size = (cols_ >= 3 ? 15.0f : 17.0f) * uiScale();
+    std::vector<TextLine> lines{{title, kCreditText}, {detail, kCreditText}};
+    if (!badge.empty()) lines.push_back({badge, badgeColor});
     const Vector2 corner = tileCorner(tile);
-    const int x = static_cast<int>(corner.x) + 8, y = static_cast<int>(corner.y) + 8;
-    const std::string* lines[] = {&title, &detail, &badge};
-    const int count = badge.empty() ? 2 : 3;
-    int w = 0;
-    for (int i = 0; i < count; ++i) w = std::max(w, MeasureText(lines[i]->c_str(), size));
-    DrawRectangle(x, y, w + 2 * pad, count * (size + gap) - gap + 2 * pad, kCreditBackground);
-    for (int i = 0; i < count; ++i)
-        DrawText(lines[i]->c_str(), x + pad, y + pad + i * (size + gap), size, i == 2 ? badgeColor : kCreditText);
+    drawTextBox(ImVec2(corner.x + 8, corner.y + 8), size, lines);
 }
 
 Vector2 Renderer::screenToWorld(Vector2 mouse) const { return GetScreenToWorld2D(localMouse(mouse), camera_); }

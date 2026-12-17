@@ -566,9 +566,11 @@ void App::draw() {
         }
         renderer_.endWorld();
     }
-    if (roadMap_) renderer_.drawCredit();          // screen space, bottom-left of the map
 
     rlImGuiBegin();
+    // On-map text uses ImGui's font, so it's drawn inside the ImGui frame (under the panel)
+    if (racing()) drawRaceLabels();                // W4
+    if (roadMap_) renderer_.drawCredit();          // screen space, bottom-left of the map
     ui_.setStatus(searchStatus());
     ui_.setMessage(message_);
     ui_.setLegs(legLabels());
@@ -582,8 +584,8 @@ void App::draw() {
     EndDrawing();
 }
 
-// W4 race mode: the same map in every tile, each with its own search, then a label per tile.
-// All tiles share the camera, so they zoom and pan together.
+// W4 race mode: the same map in every tile, each with its own search, then the dividers.
+// All tiles share the camera, so they zoom and pan together. The labels come later (drawRaceLabels).
 void App::drawRace(const Graph& g) {
     for (int i = 0; i < race_.size(); ++i) {
         renderer_.beginWorld(i);
@@ -595,6 +597,10 @@ void App::drawRace(const Graph& g) {
         renderer_.endWorld();
     }
     renderer_.drawDividers();
+}
+
+// W4: each tile's name, "N nodes, cost X" and badge. Call inside the ImGui frame.
+void App::drawRaceLabels() {
     static const char* const kPlaces[] = {"", "1st", "2nd", "3rd", "4th", "5th", "6th"};
     for (int i = 0; i < race_.size(); ++i) {
         const Pathfinder& r = race_.runner(i);

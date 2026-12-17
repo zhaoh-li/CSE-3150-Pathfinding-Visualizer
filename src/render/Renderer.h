@@ -22,6 +22,7 @@ public:
     void drawMap(const Map& m);                                          // W1  terrain colors
     void drawGraph(const RoadMap& m);                                    // W3  roads over dimmer footpaths, blocked roads in red
     void drawCredit();                                                   // W3  "(c) OpenStreetMap", screen space
+                                                                         // W4  call inside the ImGui frame
     void drawSearch(const Graph& g, const Pathfinder& pf);               // W1  a color per NodeState
     void drawMarkers(const Graph& g, NodeId start, NodeId goal);         // W1  start / goal (-1 = not drawn)
     void drawStops(const Graph& g, const std::vector<NodeId>& stops);    // W2  numbered circles
@@ -44,7 +45,7 @@ public:
     void setTiles(int count);
     void drawDividers();                                                 // W4  the lines between the tiles
     // W4  a label in a tile's top-left corner (screen space): a title, a detail line and an
-    //     optional badge line in color
+    //     optional badge line in color. Drawn with ImGui's font: call inside the ImGui frame.
     void drawRaceLabel(int tile, const std::string& title, const std::string& detail,
                        const std::string& badge, Color badgeColor);
     float cellSize() const { return cellSize_; }

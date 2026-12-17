@@ -25,8 +25,8 @@ constexpr Color kLineOutline{20, 20, 24, 255};          // dark edge under route
 constexpr Color kRoad{170, 170, 180, 255};
 constexpr Color kFootpath{95, 95, 108, 255};            // dimmer and thinner than roads
 constexpr Color kBlockedRoad{230, 40, 40, 255};
-constexpr Color kCreditBackground{0, 0, 0, 150};
 constexpr Color kCreditText{235, 235, 235, 255};
+constexpr Color kLabelBackground{0, 0, 0, 200};          // W4  on-map text boxes (credit, race labels)
 constexpr Color kRaceDivider{200, 200, 210, 255};       // W4  the lines between the race tiles
 // One color per waypoint leg, repeating
 constexpr Color kLegColors[] = {{255, 140, 0, 255}, {0, 200, 220, 255}, {230, 70, 200, 255},
