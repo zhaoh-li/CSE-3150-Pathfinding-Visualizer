@@ -151,7 +151,8 @@ static void testTourEdgeCases() {
 // The factory: every name can be created and reports that same name; names are sorted
 static void testProblemFactory() {
     const std::vector<std::string> names = problemFactory().names();
-    assert((names == std::vector<std::string>{"MST", "Tour (exact)", "Tour (nearest neighbor)", "Waypoints"}));
+    // W4: + "Tour (Held-Karp)", sorted before "Tour (exact)" (a capital H comes before a small e)
+    assert((names == std::vector<std::string>{"MST", "Tour (Held-Karp)", "Tour (exact)", "Tour (nearest neighbor)", "Waypoints"}));
     for (const std::string& name : names) {
         std::unique_ptr<Problem> p = problemFactory().create(name);
         assert(p && p->name() == name);
@@ -239,6 +240,117 @@ static void testTourComparison() {
               << sumPercent / compared << "% more on average, " << worstPercent << "% at worst, equal on "
               << equal << "\n";
     assert(compared >= 40);
+}
+
+// W4 (stretch): Held-Karp. Same cost as trying every order whenever both can solve it, never
+// worse than nearest neighbor, up to 16 stops, and the same edge cases as the other tours.
+static void testHeldKarp() {
+    // maxStops: exact 9, Held-Karp 16, the rest no limit
+    assert(TourProblem(TourProblem::Method::BruteForce).maxStops() == 9);
+    assert(TourProblem(TourProblem::Method::HeldKarp).maxStops() == 16);
+    assert(TourProblem(TourProblem::Method::NearestNeighbor).maxStops() == -1);
+    assert(WaypointProblem().maxStops() == -1 && SpanningTreeProblem().maxStops() == -1);
+
+    // The edge cases on a line a-b-c-d with e cut off, as for the exact tour
+    Graph g;
+    for (int i = 0; i < 5; ++i) g.addNode();
+    const NodeId a = 0, b = 1, c = 2, d = 3, e = 4;
+    g.addTwoWayEdge(a, b, 1);
+    g.addTwoWayEdge(b, c, 1);
+    g.addTwoWayEdge(c, d, 1);
+    TourProblem hk(TourProblem::Method::HeldKarp);
+    hk.setStops({a, b});
+    assert(hk.solve(g).legs.empty());                    // no pathfinder: empty
+    hk.setPathfinder(std::make_unique<Dijkstra>());
+    hk.setStops({});
+    assert(hk.solve(g).legs.empty());                    // 0 stops: empty
+    hk.setStops({c});
+    const ProblemResult one = hk.solve(g);               // 1 stop: just the start, cost 0
+    assert(one.legs.size() == 1 && one.totalCost == 0);
+    hk.setStops({a, d});
+    const ProblemResult two = hk.solve(g);               // 2 stops: there and back
+    assert(two.legs.size() == 2 && two.totalCost == 6 && (two.legs[0] == Path{a, b, c, d}));
+    hk.setStops({a, a, b});                              // a repeated stop is kept, at cost 0
+    assert(hk.solve(g).totalCost == 2);
+    hk.setStops({a, e, d});                              // e can't be reached: empty
+    const ProblemResult unreachable = hk.solve(g);
+    assert(unreachable.legs.empty() && unreachable.totalCost == 0);
+
+    // The trap from testNearestNeighbor: nearest neighbor 27, the cheapest tour 22
+    Graph trap;
+    for (int i = 0; i < 4; ++i) trap.addNode();
+    trap.addTwoWayEdge(0, 1, 6);
+    trap.addTwoWayEdge(1, 2, 6);
+    trap.addTwoWayEdge(2, 3, 5);
+    trap.addTwoWayEdge(0, 3, 5);
+    trap.addTwoWayEdge(0, 2, 5);
+    hk.setStops({0, 2, 3, 1});
+    const ProblemResult cheapest = hk.solve(trap);
+    assert(cheapest.totalCost == 22 && cheapest.legs.size() == 4 && cheapest.stopOrder.front() == 0);
+    assert(cheapest.legs.front().front() == 0 && cheapest.legs.back().back() == 0);
+
+    // Random grid maps: equal to the exact tour with up to 9 stops, never worse than nearest
+    // neighbor with up to 16, and 17 is over the limit
+    RandomWallGenerator gen;
+    int compared = 0, big = 0;
+    long long exactOrders = 0, heldKarpSteps = 0;
+    for (unsigned seed = 1; seed <= 50; ++seed) {
+        Map map = gen.generate(40, 30, seed);
+        const GridGraph graph = map.toGraph();
+        std::mt19937 rng(seed * 7 + 1);
+        std::vector<NodeId> stops;
+        const std::size_t count = seed <= 40 ? 2 + seed % 8 : 12 + seed % 5;   // 2..9, then 12..16
+        while (stops.size() < count) {
+            const auto [x, y] = mainAreaCellNear(map, 1 + static_cast<int>(rng() % 38), 1 + static_cast<int>(rng() % 28));
+            stops.push_back(graph.id(x, y));
+        }
+        TourProblem held(TourProblem::Method::HeldKarp), other(count <= 9 ? TourProblem::Method::BruteForce
+                                                                          : TourProblem::Method::NearestNeighbor);
+        for (TourProblem* t : {&held, &other}) {
+            t->setPathfinder(std::make_unique<Dijkstra>());
+            t->setStops(stops);
+        }
+        const ProblemResult h = held.solve(graph), o = other.solve(graph);
+        assert(h.legs.empty() == o.legs.empty());
+        if (h.legs.empty()) continue;
+        Cost sum = 0;                                    // the total is the sum of its legs, and
+        for (std::size_t i = 0; i < h.legs.size(); ++i) {   // each leg starts where the last one ended
+            if (i > 0) assert(h.legs[i].front() == h.legs[i - 1].back());
+            sum += static_cast<Cost>(h.legs[i].size() - 1);  // random-wall maps are all grass: 1 per step
+        }
+        assert(h.legs.front().front() == stops[0] && h.legs.back().back() == stops[0]);
+        assert(std::fabs(sum - h.totalCost) < 1e-3f && h.stopOrder.size() == count);
+        if (count <= 9) {
+            assert(std::fabs(h.totalCost - o.totalCost) < 1e-3f);   // the cheapest, like every-order
+            ++compared;
+            if (count == 9) {
+                exactOrders += other.ordersTried();
+                heldKarpSteps += held.ordersTried();
+            }
+        } else {
+            assert(h.totalCost <= o.totalCost + 1e-3f);             // never worse than nearest neighbor
+            ++big;
+        }
+    }
+    assert(compared >= 35 && big >= 8);
+    std::cout << "Held-Karp: same cost as the exact tour on " << compared << " maps; solved " << big
+              << " maps with 12-16 stops. 9 stops: " << exactOrders << " orders vs " << heldKarpSteps << " steps\n";
+
+    // 16 stops is the limit; 17 gives the empty result
+    std::vector<NodeId> many;
+    GridGraph open(10, 2);
+    for (int x = 0; x < 10; ++x)
+        for (int y = 0; y < 2; ++y) {
+            if (x < 9) open.addTwoWayEdge(open.id(x, y), open.id(x + 1, y), 1);
+            if (y < 1) open.addTwoWayEdge(open.id(x, y), open.id(x, y + 1), 1);
+        }
+    for (int i = 0; i < 16; ++i) many.push_back(i);
+    hk.setStops(many);
+    const ProblemResult sixteen = hk.solve(open);
+    assert(!sixteen.legs.empty() && sixteen.legs.size() == 16);
+    many.push_back(16);
+    hk.setStops(many);
+    assert(hk.solve(open).legs.empty());
 }
 
 // UnionFind: separate at first, unite once, joins carry over, and a long chain stays one set
@@ -400,6 +512,7 @@ int main() {
     testTourComparison();
     testUnionFind();
     testSpanningTree();
+    testHeldKarp();
 
     std::cout << "test_problems: all passed\n";
 

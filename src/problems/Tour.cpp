@@ -15,7 +15,19 @@ constexpr Cost kNoRoute = std::numeric_limits<Cost>::infinity();
 TourProblem::TourProblem(Method m) : method_(m) {}
 
 std::string TourProblem::name() const {
-    return method_ == Method::BruteForce ? "Tour (exact)" : "Tour (nearest neighbor)";
+    switch (method_) {
+        case Method::BruteForce: return "Tour (exact)";
+        case Method::HeldKarp:   return "Tour (Held-Karp)";
+        default:                 return "Tour (nearest neighbor)";
+    }
+}
+
+int TourProblem::maxStops() const {
+    switch (method_) {
+        case Method::BruteForce: return kMaxExactStops;
+        case Method::HeldKarp:   return kMaxHeldKarpStops;
+        default:                 return -1;                      // nearest neighbor: no limit
+    }
 }
 
 ProblemResult TourProblem::solve(const Graph& g) {
@@ -35,11 +47,16 @@ ProblemResult TourProblem::route(const Graph& g) {
         result.stopOrder = stops_;
         return result;
     }
-    if (method_ == Method::BruteForce && static_cast<int>(stops_.size()) > kMaxExactStops)
-        return result;                                            // too many orders to try
+    if (maxStops() >= 0 && static_cast<int>(stops_.size()) > maxStops())
+        return result;                                            // too many to solve exactly
 
     const Table table = distanceTable(g);
-    const std::vector<int> order = method_ == Method::BruteForce ? bruteForce(table) : nearestNeighbor(table);
+    std::vector<int> order;
+    switch (method_) {
+        case Method::BruteForce: order = bruteForce(table); break;
+        case Method::HeldKarp:   order = heldKarp(table); break;
+        default:                 order = nearestNeighbor(table); break;
+    }
     if (order.empty()) return result;                             // some stop can't be reached
 
     // Stitch the saved routes together in the best order, ending with the trip back to the start
@@ -92,6 +109,61 @@ std::vector<int> TourProblem::bruteForce(const Table& t) {
         }
     } while (std::next_permutation(order.begin() + 1, order.end()));
     return best;
+}
+
+// Held-Karp: the cheapest tour without trying every order. The start is position 0; the other
+// stops are numbered 0 .. m-1 here (position k + 1 in the table), and a set of them is a bitmask.
+//   best[mask][j] = the cheapest way to leave the start, visit exactly the stops in mask, and
+//                   stand at stop j (which is in mask)
+// Every order that ends at j with the same stops visited can only be continued the same ways, so
+// only the cheapest needs keeping. That's m * m * 2^m steps instead of m! orders.
+std::vector<int> TourProblem::heldKarp(const Table& t) {
+    const int m = static_cast<int>(t.size()) - 1;                 // stops besides the start (>= 1 here)
+    const int sets = 1 << m;
+    std::vector<std::vector<Cost>> best(sets, std::vector<Cost>(m, kNoRoute));
+    std::vector<std::vector<int>> parent(sets, std::vector<int>(m, -1));   // the stop before j
+    for (int j = 0; j < m; ++j) best[1 << j][j] = t[0][j + 1];    // straight from the start
+
+    // Grow each set by one stop. A mask is always smaller than mask + k, so it's finished first.
+    for (int mask = 1; mask < sets; ++mask)
+        for (int j = 0; j < m; ++j) {
+            if (!(mask & (1 << j)) || best[mask][j] == kNoRoute) continue;
+            for (int k = 0; k < m; ++k) {
+                if (mask & (1 << k)) continue;
+                ++ordersTried_;
+                const Cost through = best[mask][j] + t[j + 1][k + 1];
+                const int bigger = mask | (1 << k);
+                if (through < best[bigger][k]) {
+                    best[bigger][k] = through;
+                    parent[bigger][k] = j;
+                }
+            }
+        }
+
+    // Close the loop: the cheapest last stop, then back to the start
+    const int all = sets - 1;
+    int last = -1;
+    Cost bestCost = kNoRoute;
+    for (int j = 0; j < m; ++j) {
+        const Cost total = best[all][j] + t[j + 1][0];
+        if (total < bestCost) {
+            bestCost = total;
+            last = j;
+        }
+    }
+    if (last < 0) return {};                                      // no complete tour
+
+    // Follow the parents back from the last stop, then turn the order round
+    std::vector<int> order;
+    for (int mask = all, j = last; j != -1;) {
+        order.push_back(j + 1);
+        const int before = parent[mask][j];
+        mask &= ~(1 << j);
+        j = before;
+    }
+    order.push_back(0);
+    std::reverse(order.begin(), order.end());
+    return order;
 }
 
 // Greedy: from the start, always go to the cheapest stop not visited yet (on a tie, the one given

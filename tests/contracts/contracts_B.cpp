@@ -44,6 +44,36 @@ void contractsB() {
         assert(problemFactory().create("No such mode") == nullptr);
     }
 
+    // W4: maxStops() is the most stops solve() accepts (-1 = no limit); above it, the empty
+    // result. "Tour (Held-Karp)" costs the same as "Tour (exact)" whenever both can solve it.
+    {
+        for (const std::string& name : problemFactory().names()) {
+            std::unique_ptr<Problem> p = problemFactory().create(name);
+            const int limit = p->maxStops();
+            assert(limit == -1 || limit >= 2);
+            if (name == "Tour (exact)") assert(limit == TourProblem::kMaxExactStops);
+            if (name == "Tour (Held-Karp)") assert(limit == TourProblem::kMaxHeldKarpStops);
+        }
+        Graph t;
+        for (int i = 0; i < 4; ++i) t.addNode();             // S-A 6, A-B 6, B-C 5, S-C 5, S-B 5
+        t.addTwoWayEdge(0, 1, 6);
+        t.addTwoWayEdge(1, 2, 6);
+        t.addTwoWayEdge(2, 3, 5);
+        t.addTwoWayEdge(0, 3, 5);
+        t.addTwoWayEdge(0, 2, 5);
+        std::unique_ptr<Problem> hk = problemFactory().create("Tour (Held-Karp)");
+        std::unique_ptr<Problem> exact = problemFactory().create("Tour (exact)");
+        for (Problem* p : {hk.get(), exact.get()}) {
+            p->setPathfinder(std::make_unique<Dijkstra>());
+            p->setStops({0, 2, 3, 1});
+        }
+        const ProblemResult h = hk->solve(t), e = exact->solve(t);
+        assert(!h.legs.empty() && h.totalCost == e.totalCost && h.totalCost == 22);
+        std::vector<NodeId> tooMany(TourProblem::kMaxHeldKarpStops + 1, 0);
+        hk->setStops(tooMany);
+        assert(hk->solve(t).legs.empty());
+    }
+
     // W3: the nearest-neighbor tour ends at the start, its total is the sum of its legs, and it's
     // never cheaper than the exact tour
     {

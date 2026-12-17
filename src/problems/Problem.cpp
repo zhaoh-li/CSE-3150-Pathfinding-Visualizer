@@ -76,6 +76,7 @@ const Factory<Problem>& problemFactory() {
         f.add("MST", [] { return std::make_unique<SpanningTreeProblem>(); });
         f.add("Waypoints", [] { return std::make_unique<WaypointProblem>(); });
         f.add("Tour (exact)", [] { return std::make_unique<TourProblem>(TourProblem::Method::BruteForce); });
+        f.add("Tour (Held-Karp)", [] { return std::make_unique<TourProblem>(TourProblem::Method::HeldKarp); });   // W4
         f.add("Tour (nearest neighbor)", [] { return std::make_unique<TourProblem>(TourProblem::Method::NearestNeighbor); });
         return f;
     }();
