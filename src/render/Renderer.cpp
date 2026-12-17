@@ -2,8 +2,11 @@
 
 #include "Colors.h"
 #include "Layout.h"
+#include "imgui.h"
 #include "raymath.h"
 #include <algorithm>
+#include <cfloat>
+#include <cmath>
 #include <string>
 #include <utility>
 
@@ -15,6 +18,34 @@ constexpr float kMaxZoom = 4.0f;
 constexpr float kMaxRoadZoom = 24.0f;        // road maps need more: campus paths are a few meters apart
 constexpr float kGridLineZoom = 2.0f;        // grid lines only once zoomed in this far
 constexpr float kRoadMargin = 20.0f;         // empty border around a road map, in world pixels
+
+// W4: on-map text (the credit, race labels) goes through ImGui's background layer, so it uses the
+// panel's scalable font and stays sharp at any size. raylib's built-in font is a 10-pixel bitmap
+// that blurs when stretched. Lines are drawn top to bottom on a dark box. Call inside the ImGui frame.
+struct TextLine {
+    std::string text;
+    Color color;
+};
+
+ImU32 imColor(Color c) { return IM_COL32(c.r, c.g, c.b, c.a); }
+
+// Returns the box's height, so a caller can place it from the bottom
+float boxHeight(float size, std::size_t lines, float pad, float gap) {
+    return static_cast<float>(lines) * (size + gap) - gap + 2 * pad;
+}
+
+void drawTextBox(ImVec2 corner, float size, const std::vector<TextLine>& lines) {
+    const float pad = 0.4f * size, gap = 0.25f * size;
+    ImFont* font = ImGui::GetFont();
+    float w = 0;
+    for (const TextLine& l : lines) w = std::max(w, font->CalcTextSizeA(size, FLT_MAX, 0.0f, l.text.c_str()).x);
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    dl->AddRectFilled(corner, ImVec2(corner.x + w + 2 * pad, corner.y + boxHeight(size, lines.size(), pad, gap)),
+                      imColor(kLabelBackground), 0.2f * size);
+    for (std::size_t i = 0; i < lines.size(); ++i)
+        dl->AddText(font, size, ImVec2(corner.x + pad, corner.y + pad + static_cast<float>(i) * (size + gap)),
+                    imColor(lines[i].color), lines[i].text.c_str());
+}
 
 Color terrainColor(Terrain t) {
     switch (t) {
@@ -52,9 +83,9 @@ void Renderer::useGrid(const Map& m) {
     if (refit) fitView();
 }
 
-// Largest zoom that shows the whole map, centred in the map area
+// Largest zoom that shows the whole map, centred in the map area (one tile of it in race mode)
 void Renderer::fitView() {
-    const float w = static_cast<float>(mapWidth()), h = static_cast<float>(mapHeight());
+    const float w = static_cast<float>(viewWidth()), h = static_cast<float>(viewHeight());
     fitZoom_ = std::min(w / std::max(worldSize_.x, 1.0f), h / std::max(worldSize_.y, 1.0f));
     camera_ = Camera2D{Vector2{w / 2, h / 2}, Vector2{worldSize_.x / 2, worldSize_.y / 2}, 0.0f, fitZoom_};
 }
@@ -111,12 +142,9 @@ void Renderer::drawGraph(const RoadMap& m) {
 
 void Renderer::drawCredit() {
     // OpenStreetMap's license asks for this credit wherever the map is shown
-    const char* text = "\xC2\xA9 OpenStreetMap contributors";   // the copyright sign in UTF-8; raylib's font has it
-    const int size = 14;
-    const int w = MeasureText(text, size);
-    const int bottom = mapHeight();
-    DrawRectangle(4, bottom - size - 10, w + 8, size + 6, kCreditBackground);
-    DrawText(text, 8, bottom - size - 7, size, kCreditText);
+    const float size = 14.0f * uiScale();
+    const std::vector<TextLine> lines{{"\xC2\xA9 OpenStreetMap contributors", kCreditText}};   // the copyright sign in UTF-8
+    drawTextBox(ImVec2(4.0f, static_cast<float>(mapHeight()) - 4.0f - boxHeight(size, 1, 0.4f * size, 0)), size, lines);
 }
 
 void Renderer::drawSearch(const Graph& g, const Pathfinder& pf) {
@@ -227,13 +255,57 @@ void Renderer::drawResult(const Graph& g, const ProblemResult& r, int highlight)
     }
 }
 
-Vector2 Renderer::screenToWorld(Vector2 mouse) const { return GetScreenToWorld2D(mouse, camera_); }
+// W4: every tile uses the camera as if it were tile 0, so a position in another tile is moved back
+// to tile 0 first. That's the only place the tiles touch clicks.
+int Renderer::viewWidth() const { return std::max(1, mapWidth() / cols_); }
+int Renderer::viewHeight() const { return std::max(1, mapHeight() / rows_); }
+
+Vector2 Renderer::tileCorner(int tile) const {
+    return Vector2{static_cast<float>((tile % cols_) * viewWidth()), static_cast<float>((tile / cols_) * viewHeight())};
+}
+
+Vector2 Renderer::localMouse(Vector2 mouse) const {
+    const int col = std::clamp(static_cast<int>(mouse.x) / viewWidth(), 0, cols_ - 1);
+    const int row = std::clamp(static_cast<int>(mouse.y) / viewHeight(), 0, rows_ - 1);
+    mouse.x -= static_cast<float>(col * viewWidth());
+    mouse.y -= static_cast<float>(row * viewHeight());
+    return mouse;
+}
+
+void Renderer::setTiles(int count) {
+    // Up to 3 in one row; beyond that a near-square grid: 4 -> 2 x 2, 5-6 -> 3 x 2, 7-9 -> 3 x 3,
+    // 10-12 -> 4 x 3, and so on. A last row that isn't full leaves the rest of it empty.
+    count = std::max(count, 1);
+    const int cols = count <= 3 ? count : static_cast<int>(std::ceil(std::sqrt(static_cast<double>(count))));
+    const int rows = (count + cols - 1) / cols;
+    if (cols == cols_ && rows == rows_) return;
+    cols_ = cols;
+    rows_ = rows;
+    fitView();
+}
+
+void Renderer::drawDividers() {
+    for (int c = 1; c < cols_; ++c) DrawRectangle(c * viewWidth() - 1, 0, 2, mapHeight(), kRaceDivider);
+    for (int r = 1; r < rows_; ++r) DrawRectangle(0, r * viewHeight() - 1, mapWidth(), 2, kRaceDivider);
+}
+
+void Renderer::drawRaceLabel(int tile, const std::string& title, const std::string& detail,
+                             const std::string& badge, Color badgeColor) {
+    // Smaller as more tiles share a row, so the label fits a narrow tile
+    const float size = (cols_ <= 2 ? 17.0f : cols_ == 3 ? 15.0f : 13.0f) * uiScale();
+    std::vector<TextLine> lines{{title, kCreditText}, {detail, kCreditText}};
+    if (!badge.empty()) lines.push_back({badge, badgeColor});
+    const Vector2 corner = tileCorner(tile);
+    drawTextBox(ImVec2(corner.x + 8, corner.y + 8), size, lines);
+}
+
+Vector2 Renderer::screenToWorld(Vector2 mouse) const { return GetScreenToWorld2D(localMouse(mouse), camera_); }
 
 void Renderer::updateCamera() {
     // Zoom with the wheel, toward the cursor: the world point under the cursor stays put
     const float wheel = GetMouseWheelMove();
     if (wheel != 0.0f) {
-        const Vector2 mouse = GetMousePosition();
+        const Vector2 mouse = localMouse(GetMousePosition());   // W4: the same spot in any tile
         camera_.target = GetScreenToWorld2D(mouse, camera_);
         camera_.offset = mouse;
         camera_.zoom = std::clamp(camera_.zoom * (1.0f + 0.1f * wheel), fitZoom_ * kMinZoom,
@@ -247,9 +319,14 @@ void Renderer::updateCamera() {
     }
 }
 
-void Renderer::beginWorld() {
-    BeginScissorMode(0, 0, mapWidth(), mapHeight());   // never draw under the panel
-    BeginMode2D(camera_);
+void Renderer::beginWorld(int tile) {
+    const Vector2 corner = tileCorner(tile);
+    // never draw under the panel (or in another tile)
+    BeginScissorMode(static_cast<int>(corner.x), static_cast<int>(corner.y), viewWidth(), viewHeight());
+    Camera2D camera = camera_;
+    camera.offset.x += corner.x;                               // another tile: same view, moved over
+    camera.offset.y += corner.y;
+    BeginMode2D(camera);
 }
 
 void Renderer::endWorld() {

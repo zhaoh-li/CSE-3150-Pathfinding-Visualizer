@@ -26,6 +26,9 @@ public:
     void setStops(std::vector<NodeId> stops);                     // stops[0] = start
     void setPathfinder(std::unique_ptr<Pathfinder> pf);           // takes ownership; C gives each problem its own
     virtual ProblemResult solve(const Graph& g) = 0;
+    // W4: the most stops solve() accepts (start and repeats count), or -1 for no limit. Above it,
+    // solve() gives the empty result, so C checks this first and shows a message instead.
+    virtual int maxStops() const { return -1; }
 protected:
     std::vector<NodeId> stops_;
     std::unique_ptr<Pathfinder> pf_;

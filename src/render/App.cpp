@@ -3,7 +3,6 @@
 #include "Colors.h"
 #include "Layout.h"
 #include "core/Algorithm.h"
-#include "problems/Tour.h"
 #include "geo/OsmLoader.h"
 #include "geo/Places.h"
 #include "imgui.h"
@@ -16,10 +15,11 @@
 namespace pf {
 
 namespace {
-// "Shortest path" (the animated search), then every problem mode in B's factory
+// "Shortest path" (the animated search), "Race" (several of them side by side, W4), then every
+// problem mode in B's factory
 const std::vector<std::string>& modeNames() {
     static const std::vector<std::string> names = [] {
-        std::vector<std::string> all{"Shortest path"};
+        std::vector<std::string> all{"Shortest path", "Race"};
         for (const std::string& n : problemFactory().names()) all.push_back(n);
         return all;
     }();
@@ -73,14 +73,18 @@ void App::run() {
     rlImGuiSetup(true);                            // true = ImGui's dark theme
     UI::setupStyle();
 
-    ui_.setBrushSection([this] { editor_.drawBrushControls(brush_); });
+    ui_.setBrushSection([this] {
+        editor_.drawBrushControls(brush_);
+        if (editor_.drawUndoButtons(history_, map_)) undoClicked_ = true;   // W4: map_ changed
+    });
     // D's tools draw inside the panel; when one changes something, update() reacts next frame
     ui_.setGridTools([this] { if (editor_.drawFileButtons(map_)) gridMapLoaded_ = true; });
     ui_.setRoadTools([this] {
         if (roadMap_ && editor_.drawPlacePicker(*roadMap_, start_, goal_)) markersMoved_ = true;
     });
     ui_.setRouteStats([this] {
-        if (roadMap_) editor_.drawRouteStats(*roadMap_, shownRoute(), source_ == MapSource::RoadWalk ? TravelMode::Walk : TravelMode::Drive);
+        if (roadMap_ && !racing())                 // the race table already shows both routes
+            editor_.drawRouteStats(*roadMap_, shownRoute(), source_ == MapSource::RoadWalk ? TravelMode::Walk : TravelMode::Drive);
     });
     generators_.push_back(std::make_unique<RandomWallGenerator>());
     generators_.push_back(std::make_unique<CaveGenerator>());
@@ -106,6 +110,8 @@ void App::newGridMap() {
     for (const auto& g : generators_)
         if (g->name() == settings_.mapType) generator_ = g.get();
     map_ = generator_->generate(kMapCols, kMapRows, seed_++);
+    history_.clear();                              // W4: the old edits belong to the old map
+    strokeBefore_.reset();
     // Start and goal go in the inside corners. If a corner is cut off from the largest open
     // area (common in caves), it moves to the nearest cell that is connected (D's helper).
     map_.set(1, 1, Terrain::Grass);
@@ -139,7 +145,17 @@ float App::heuristicScale() const { return roadMap_ ? roadMap_->heuristicScale :
 // Drop everything that points at the current graph. Call BEFORE the graph changes or goes away.
 void App::resetSearch() {
     pf_.reset();
+    race_.clear();                                 // W4: the racers point at the graph too
     clearResult();
+}
+
+bool App::racing() const { return settings_.mode == "Race"; }
+
+// One step of whatever is animating. Racing: one node for each racer still going.
+bool App::stepSearch() {
+    if (!racing()) return pf_->step();
+    race_.step();
+    return !race_.finished();
 }
 
 // Switch between the grid and the campus road map. Start, goal and stops go back to defaults, so
@@ -193,6 +209,15 @@ void App::restartSearch() {
     stepBudget_ = 0.0f;
     settings_.algorithm = pf_->name();             // keep the panel in sync if the fallback was used
     ui_.setAlgorithm(pf_->name());
+    if (!racing()) { race_.clear(); renderer_.setTiles(1); return; }
+    // W4: each ticked algorithm gets its own pathfinder, made the same way, so weight and scale are set
+    std::vector<std::unique_ptr<Pathfinder>> racers;
+    for (const std::string& name : settings_.racers)
+        racers.push_back(makePathfinder(name, settings_.weight, heuristicScale()));
+    race_.start(activeGraph(), std::move(racers), start_, goal_);
+    settings_.racers = race_.names();              // keep the panel in sync if a fallback was used
+    ui_.setRacers(settings_.racers);
+    renderer_.setTiles(race_.size());              // one tile per racer; refits only if the count changed
 }
 
 void App::finishSearch() {
@@ -207,6 +232,12 @@ void App::pausePlayback() {
 }
 
 SearchStatus App::searchStatus() const {
+    if (racing()) {                                // W4: all racers together
+        if (!race_.running()) return SearchStatus::Ready;
+        if (searchDone_) return race_.runner(0).path().empty() ? SearchStatus::NoRoute : SearchStatus::Found;
+        if (settings_.playing) return SearchStatus::Running;
+        return race_.stepsTaken(0) > 0 ? SearchStatus::Paused : SearchStatus::Ready;
+    }
     if (settings_.mode != "Shortest path") {      // problem modes: solved or not
         if (!result_) return SearchStatus::Ready;
         if (settings_.mode == "MST") return SearchStatus::Found;   // never fails; its result has no legs
@@ -249,12 +280,6 @@ std::vector<std::string> App::legLabels() const {
 
 void App::solveProblem() {
     clearResult();
-    // The exact tour tries every order, so it has a limit (the start counts as a stop)
-    if (settings_.mode == "Tour (exact)" && 1 + static_cast<int>(stops_.size()) > TourProblem::kMaxExactStops) {
-        message_ = "Exact tour: at most " + std::to_string(TourProblem::kMaxExactStops - 1) +
-                   " stops plus the start. Try nearest neighbor.";
-        return;
-    }
     problem_ = problemFactory().create(settings_.mode);
     if (!problem_) return;
     // Each problem gets its own pathfinder, separate from the animated one (MST ignores it)
@@ -266,6 +291,21 @@ void App::solveProblem() {
         visit.push_back(start_);
         visit.insert(visit.end(), stops_.begin(), stops_.end());
         if (!isTour(settings_.mode)) visit.push_back(goal_);
+    }
+    // W4: some modes have a stop limit (B's maxStops(), the start included). Above it, say so and
+    // name the modes that could take this many, instead of solving to an empty result.
+    const int limit = problem_->maxStops();
+    if (limit >= 0 && static_cast<int>(visit.size()) > limit) {
+        std::string others;
+        for (const std::string& name : problemFactory().names()) {
+            if (name == settings_.mode || !isTour(name) || !isTour(settings_.mode)) continue;
+            const int theirs = problemFactory().create(name)->maxStops();
+            if (theirs < 0 || theirs >= static_cast<int>(visit.size())) others += (others.empty() ? "" : " or ") + name;
+        }
+        message_ = settings_.mode + ": at most " + std::to_string(limit - 1) + " stops plus the start." +
+                   (others.empty() ? "" : " Try " + others + ".");
+        problem_.reset();
+        return;
     }
     problem_->setStops(visit);
     result_ = problem_->solve(activeGraph());
@@ -297,12 +337,12 @@ RunStats App::shownStats() const {
 void App::handleInput() {
     // The camera only reacts when the mouse is over the map, not over the panel
     const bool overPanel = ImGui::GetIO().WantCaptureMouse || GetMouseX() >= mapWidth();
-    if (overPanel) { lastPaint_.reset(); return; }   // a drag that leaves the map ends there
+    if (overPanel) { endStroke(); return; }        // a drag that leaves the map ends there
     renderer_.updateCamera();
 
     const bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
     if (settings_.tool == MouseTool::Paint && !shift && !roadMap_) {
-        if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) { lastPaint_.reset(); return; }
+        if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) { endStroke(); return; }
         if (const auto cell = cellUnderMouse()) paintStroke(*cell);
         return;
     }
@@ -350,11 +390,13 @@ std::optional<NodeId> App::nodeUnderMouse() const {
 }
 
 void App::paintStroke(std::pair<int, int> to) {
+    if (!lastPaint_ && !strokeBefore_) strokeBefore_ = map_;   // W4: a new drag; remember the map for undo
     const std::pair<int, int> from = lastPaint_.value_or(to);
     if (lastPaint_ && from == to) return;          // still on the same cell: nothing new to paint
     lastPaint_ = to;
 
     pf_.reset();                                   // drop the searches BEFORE their graph changes
+    race_.clear();
     clearResult();
 
     // The start and goal stay open: remember them, and undo a wall painted over them
@@ -384,6 +426,31 @@ void App::paintStroke(std::pair<int, int> to) {
     pausePlayback();
 }
 
+// W4: one drag is one undo step. The map before the drag and the map now differ in exactly the
+// cells it painted (including any start / goal cell it put back), and D's PaintCommand keeps those.
+void App::endStroke() {
+    lastPaint_.reset();
+    if (!strokeBefore_) return;
+    history_.push(PaintCommand::fromDiff(*strokeBefore_, map_));   // nothing is pushed if nothing changed
+    strokeBefore_.reset();
+}
+
+// W4: an undo or redo changed map_. Handled like painting: the old search goes first, then the
+// graph is rebuilt. Start or goal may now sit on a wall (if they were moved onto a cell that the
+// undone stroke had opened), so they move to the nearest open cell, as on a loaded map.
+void App::mapEdited() {
+    resetSearch();
+    graph_ = map_.toGraph();
+    for (NodeId* marker : {&start_, &goal_}) {
+        const auto [x, y] = graph_.cell(*marker);
+        if (map_.at(x, y) != Terrain::Wall) continue;
+        const auto [nx, ny] = mainAreaCellNear(map_, x, y);
+        *marker = graph_.id(nx, ny);
+    }
+    restartSearch();
+    pausePlayback();
+}
+
 void App::update() {
     // F11: borderless fullscreen on / off. Any change of window size refits the map. The size is
     // compared each frame rather than trusting a resize event, which some window systems send late.
@@ -399,8 +466,23 @@ void App::update() {
         setSource(settings_.source);
         return;
     }
+    // W4: undo / redo, from D's buttons or the keyboard (grid map only; not while typing a file name)
+    const bool ctrl = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
+    const bool shiftKey = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+    if (!roadMap_ && ctrl && !ImGui::GetIO().WantTextInput) {
+        endStroke();                               // a drag still going counts as finished first
+        if (IsKeyPressed(KEY_Z) && !shiftKey && history_.undo(map_)) undoClicked_ = true;
+        else if ((IsKeyPressed(KEY_Y) || (IsKeyPressed(KEY_Z) && shiftKey)) && history_.redo(map_)) undoClicked_ = true;
+    }
+    if (undoClicked_) {
+        undoClicked_ = false;
+        mapEdited();
+        return;
+    }
     if (gridMapLoaded_) {                          // D's Load button replaced map_
         gridMapLoaded_ = false;
+        history_.clear();                          // W4: the old edits belong to the old map
+        strokeBefore_.reset();
         resetSearch();                             // before graph_ is rebuilt
         graph_ = map_.toGraph();
         renderer_.useGrid(map_);                   // a loaded map of another size is refitted
@@ -429,13 +511,14 @@ void App::update() {
         pausePlayback();
         return;
     }
-    if (settings_.reset || settings_.algorithm != pf_->name() || settings_.weight != appliedWeight_) {
+    const bool racersChanged = racing() && race_.running() && settings_.racers != race_.names();   // W4
+    if (settings_.reset || settings_.algorithm != pf_->name() || settings_.weight != appliedWeight_ || racersChanged) {
         restartSearch();
         pausePlayback();
         return;
     }
 
-    if (settings_.mode != "Shortest path") {       // problem modes don't step: Solve runs them at once
+    if (settings_.mode != "Shortest path" && !racing()) {   // problem modes don't step: Solve runs them at once
         if (settings_.solve) solveProblem();
         return;
     }
@@ -446,10 +529,10 @@ void App::update() {
         stepBudget_ = std::min(stepBudget_ + GetFrameTime() * settings_.speed, settings_.speed * 0.25f + 1.0f);
         while (stepBudget_ >= 1.0f) {
             stepBudget_ -= 1.0f;
-            if (!pf_->step()) { finishSearch(); break; }
+            if (!stepSearch()) { finishSearch(); break; }
         }
     } else if (settings_.stepOnce && !searchDone_) {
-        if (!pf_->step()) finishSearch();          // exactly one node per click
+        if (!stepSearch()) finishSearch();         // exactly one node per click (each racer, when racing)
     }
 }
 
@@ -458,37 +541,77 @@ void App::draw() {
     ClearBackground(kMapBackground);
 
     const Graph& g = activeGraph();
-    renderer_.beginWorld();                        // map space, clipped to the map area
-    if (roadMap_) renderer_.drawGraph(*roadMap_);
-    else renderer_.drawMap(map_);
-    if (settings_.mode == "Shortest path") {
-        if (pf_) renderer_.drawSearch(g, *pf_);
-        if (pf_ && searchDone_) renderer_.drawPath(g, pf_->path());
-    } else if (result_) {
-        renderer_.drawResult(g, *result_, settings_.highlightLeg);
-    }
-    // MST covers the whole map, so no markers. Tours return to the start, so no goal.
-    const bool mst = settings_.mode == "MST", tour = isTour(settings_.mode);
-    if (!mst) renderer_.drawMarkers(g, start_, tour ? -1 : goal_);
-    if (mst) {
-        // no stops
-    } else if (tour && result_ && !result_->stopOrder.empty()) {
-        // After solving, number the stops in the order the tour visits them (the start is first)
-        renderer_.drawStops(g, std::vector<NodeId>(result_->stopOrder.begin() + 1, result_->stopOrder.end()));
+    if (racing()) {
+        drawRace(g);                               // W4: one tile per racer
     } else {
-        renderer_.drawStops(g, stops_);
+        renderer_.beginWorld();                    // map space, clipped to the map area
+        if (roadMap_) renderer_.drawGraph(*roadMap_);
+        else renderer_.drawMap(map_);
+        if (settings_.mode == "Shortest path") {
+            if (pf_) renderer_.drawSearch(g, *pf_);
+            if (pf_ && searchDone_) renderer_.drawPath(g, pf_->path());
+        } else if (result_) {
+            renderer_.drawResult(g, *result_, settings_.highlightLeg);
+        }
+        // MST covers the whole map, so no markers. Tours return to the start, so no goal.
+        const bool mst = settings_.mode == "MST", tour = isTour(settings_.mode);
+        if (!mst) renderer_.drawMarkers(g, start_, tour ? -1 : goal_);
+        if (mst) {
+            // no stops
+        } else if (tour && result_ && !result_->stopOrder.empty()) {
+            // After solving, number the stops in the order the tour visits them (the start is first)
+            renderer_.drawStops(g, std::vector<NodeId>(result_->stopOrder.begin() + 1, result_->stopOrder.end()));
+        } else {
+            renderer_.drawStops(g, stops_);
+        }
+        renderer_.endWorld();
     }
-    renderer_.endWorld();
-    if (roadMap_) renderer_.drawCredit();          // screen space, bottom-left of the map
 
     rlImGuiBegin();
+    // On-map text uses ImGui's font, so it's drawn inside the ImGui frame (under the panel)
+    if (racing()) drawRaceLabels();                // W4
+    if (roadMap_) renderer_.drawCredit();          // screen space, bottom-left of the map
     ui_.setStatus(searchStatus());
     ui_.setMessage(message_);
     ui_.setLegs(legLabels());
+    std::vector<UI::RaceRow> raceRows;             // W4: empty unless racing
+    for (int i = 0; i < race_.size(); ++i)
+        raceRows.push_back({race_.runner(i).name(), race_.runner(i).stats(), race_.done(i), race_.place(i), race_.cheapest(i)});
+    ui_.setRaceStats(std::move(raceRows));
     settings_ = ui_.draw(shownStats(), PathfinderFactory::names(), modeNames());
     rlImGuiEnd();
 
     EndDrawing();
+}
+
+// W4 race mode: the same map in every tile, each with its own search, then the dividers.
+// All tiles share the camera, so they zoom and pan together. The labels come later (drawRaceLabels).
+void App::drawRace(const Graph& g) {
+    for (int i = 0; i < race_.size(); ++i) {
+        renderer_.beginWorld(i);
+        if (roadMap_) renderer_.drawGraph(*roadMap_);
+        else renderer_.drawMap(map_);
+        renderer_.drawSearch(g, race_.runner(i));
+        if (race_.done(i)) renderer_.drawPath(g, race_.runner(i).path());
+        renderer_.drawMarkers(g, start_, goal_);
+        renderer_.endWorld();
+    }
+    renderer_.drawDividers();
+}
+
+// W4: each tile's name, "N nodes, cost X" and badge. Call inside the ImGui frame.
+void App::drawRaceLabels() {
+    for (int i = 0; i < race_.size(); ++i) {
+        const Pathfinder& r = race_.runner(i);
+        std::string detail = std::to_string(r.stats().nodesExpanded) + " nodes";
+        if (race_.done(i))
+            detail += r.path().empty() ? ", no route" : ", cost " + std::to_string(std::lround(r.stats().pathCost));
+        const int place = race_.place(i);
+        std::string badge = place >= 1 ? ordinal(place) + " to finish" : "";
+        if (race_.cheapest(i)) badge += ", cheapest";
+        const Color color = race_.cheapest(i) ? kFrontier : place == 1 ? kStart : kCreditText;
+        renderer_.drawRaceLabel(i, r.name(), detail, badge, color);
+    }
 }
 
 }

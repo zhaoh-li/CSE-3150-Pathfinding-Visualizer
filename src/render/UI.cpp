@@ -2,7 +2,11 @@
 
 #include "Colors.h"
 #include "Layout.h"
+#include "RaceView.h"
 #include "imgui.h"
+#include <algorithm>
+#include <cmath>
+#include <string>
 
 namespace pf {
 
@@ -54,7 +58,8 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
                       const std::vector<std::string>& modeNames) {
     // Buttons are one-frame events: clear them before reading this frame's clicks
     settings_.newMap = settings_.reset = settings_.stepOnce = settings_.clearStops = settings_.solve = false;
-    const bool animated = (settings_.mode == "Shortest path");   // the only mode that steps and plays
+    const bool race = (settings_.mode == "Race");                // W4: two algorithms side by side
+    const bool animated = (settings_.mode == "Shortest path") || race;   // the modes that step and play
 
     // Pinned to the right edge at full height; set every frame, so it follows a resized window
     ImGui::SetNextWindowPos(ImVec2(static_cast<float>(mapWidth()), 0.0f));
@@ -72,17 +77,40 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
         ImGui::EndCombo();
     }
 
-    ImGui::SeparatorText("Algorithm");
-    if (ImGui::BeginCombo("##algorithm", settings_.algorithm.c_str())) {
-        for (const std::string& name : algorithmNames) {
-            const bool selected = (name == settings_.algorithm);
-            if (ImGui::Selectable(name.c_str(), selected)) settings_.algorithm = name;
-            if (selected) ImGui::SetItemDefaultFocus();
+    std::vector<std::string>& racers = settings_.racers;
+    auto isRacing = [&](const std::string& name) { return std::find(racers.begin(), racers.end(), name) != racers.end(); };
+    if (!race) {
+        ImGui::SeparatorText("Algorithm");
+        if (ImGui::BeginCombo("##algorithm", settings_.algorithm.c_str())) {
+            for (const std::string& name : algorithmNames) {
+                const bool selected = (name == settings_.algorithm);
+                if (ImGui::Selectable(name.c_str(), selected)) settings_.algorithm = name;
+                if (selected) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
         }
-        ImGui::EndCombo();
+    } else {
+        // W4: one box per algorithm, two per row. With only 2 ticked, those can't be unticked,
+        // so there's always a race. The list is rebuilt in the panel's order, which is the tile order.
+        ImGui::SeparatorText("Algorithms to race");
+        if (ImGui::BeginTable("##racers", 2)) {
+            for (const std::string& name : algorithmNames) {
+                ImGui::TableNextColumn();
+                bool on = isRacing(name);
+                ImGui::BeginDisabled(on && racers.size() <= 2);
+                if (ImGui::Checkbox(name.c_str(), &on)) {
+                    std::vector<std::string> next;
+                    for (const std::string& n : algorithmNames)
+                        if (n == name ? on : isRacing(n)) next.push_back(n);
+                    racers = std::move(next);
+                }
+                ImGui::EndDisabled();
+            }
+            ImGui::EndTable();
+        }
     }
     // Only A* uses the weight; the slider stays visible (and keeps its value) but is greyed out otherwise
-    ImGui::BeginDisabled(settings_.algorithm != "A*");
+    ImGui::BeginDisabled(race ? !isRacing("A*") : settings_.algorithm != "A*");
     ImGui::SliderFloat("A* weight", &settings_.weight, 0.0f, 5.0f, "%.2f");
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
@@ -168,17 +196,45 @@ UI::Settings UI::draw(const RunStats& stats, const std::vector<std::string>& alg
         case SearchStatus::Found:   ImGui::TextColored(toImGui(kStart), mst ? "Finished: tree built" : "Finished: path found"); break;
         case SearchStatus::NoRoute: ImGui::TextColored(toImGui(kPanelAlert), "Finished: no route"); break;
     }
-    const bool found = (status_ == SearchStatus::Found);    // cost and length only mean something then
-    if (stats.nodesExpanded >= 0) ImGui::Text("Nodes expanded: %d", stats.nodesExpanded);
-    else ImGui::TextDisabled("Nodes expanded: -");
-    ImGui::Text("Search time:    %.0f us", stats.micros);           // us = microseconds
-    if (found) {
-        ImGui::Text(mst ? "Tree cost:      %.0f%s" : "Path cost:      %.0f%s", static_cast<double>(stats.pathCost), unit);
-        if (mst) ImGui::Text("Tree edges:     %d", stats.pathLength);
-        else ImGui::Text("Path length:    %d steps", stats.pathLength);
+    // W4 race mode: one row per racer instead of the usual lines
+    if (race && !raceStats_.empty() &&
+        ImGui::BeginTable("##race", 5, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("Algorithm");
+        ImGui::TableSetupColumn("Place");
+        ImGui::TableSetupColumn("Nodes");
+        ImGui::TableSetupColumn("Cost");
+        ImGui::TableSetupColumn("Time (us)");
+        ImGui::TableHeadersRow();
+        for (const RaceRow& r : raceStats_) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(r.name.c_str());
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(r.place >= 1 ? ordinal(r.place).c_str() : "-");
+            ImGui::TableNextColumn();
+            ImGui::Text("%d", r.stats.nodesExpanded);
+            ImGui::TableNextColumn();
+            if (!r.done) ImGui::TextDisabled("-");
+            else if (r.place == 0) ImGui::TextColored(toImGui(kPanelAlert), "none");
+            else if (r.cheapest) ImGui::TextColored(toImGui(kFrontier), "%ld%s", std::lround(r.stats.pathCost), unit);
+            else ImGui::Text("%ld%s", std::lround(r.stats.pathCost), unit);
+            ImGui::TableNextColumn();
+            ImGui::Text("%ld", std::lround(r.stats.micros));
+        }
+        ImGui::EndTable();
     } else {
-        ImGui::TextDisabled(mst ? "Tree cost:      -" : "Path cost:      -");
-        ImGui::TextDisabled(mst ? "Tree edges:     -" : "Path length:    -");
+        const bool found = (status_ == SearchStatus::Found);    // cost and length only mean something then
+        if (stats.nodesExpanded >= 0) ImGui::Text("Nodes expanded: %d", stats.nodesExpanded);
+        else ImGui::TextDisabled("Nodes expanded: -");
+        ImGui::Text("Search time:    %.0f us", stats.micros);           // us = microseconds
+        if (found) {
+            ImGui::Text(mst ? "Tree cost:      %.0f%s" : "Path cost:      %.0f%s", static_cast<double>(stats.pathCost), unit);
+            if (mst) ImGui::Text("Tree edges:     %d", stats.pathLength);
+            else ImGui::Text("Path length:    %d steps", stats.pathLength);
+        } else {
+            ImGui::TextDisabled(mst ? "Tree cost:      -" : "Path cost:      -");
+            ImGui::TextDisabled(mst ? "Tree edges:     -" : "Path length:    -");
+        }
     }
 
     if (!grid && routeStats_) routeStats_();             // D's distance, time and streets

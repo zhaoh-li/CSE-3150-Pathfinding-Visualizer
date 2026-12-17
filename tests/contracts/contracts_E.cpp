@@ -92,6 +92,10 @@ void contractsE() {
         assert(s.streets.size() == 2 && s.streets[0] == "A Street");
         RouteStats empty = p.describe(r, {}, TravelMode::Walk);
         assert(empty.meters == 0 && empty.seconds == 0 && empty.streets.empty());
+        // W4 (stretch): one step per street in a row, adding up to the whole distance
+        assert(s.steps.size() == 2 && s.steps[0].street == "A Street" && s.steps[1].street == s.streets[1]);
+        assert(s.steps[0].meters + s.steps[1].meters > s.meters - 0.01 && s.steps[0].meters + s.steps[1].meters < s.meters + 0.01);
+        assert(empty.steps.empty());
     }
 
     // W3: saving then loading gives the same map; a missing file gives nothing

@@ -82,6 +82,31 @@ void EditorPanel::drawRouteStats(const RoadMap& m, const Path& p, TravelMode mod
     std::string via;
     for (const std::string& street : s.streets) via += (via.empty() ? "" : ", ") + street;
     ImGui::TextWrapped("Via: %s", via.c_str());
+
+    // W4: E's turn-by-turn steps, folded away by default so the panel stays short. Every step is
+    // shown as E gives it, even 2 m of stairs, so the list always matches the map.
+    if (!s.steps.empty() && ImGui::TreeNode("##directions", "Directions (%zu steps)", s.steps.size())) {
+        for (const DirectionStep& step : s.steps) {
+            if (step.meters < 1000) ImGui::BulletText("%s  %.0f m", step.street.c_str(), step.meters);
+            else ImGui::BulletText("%s  %.2f km", step.street.c_str(), step.meters / 1000);
+        }
+        ImGui::TreePop();
+    }
+}
+
+// W4: Undo / Redo for painting, greyed out when there's nothing to undo or redo
+bool EditorPanel::drawUndoButtons(EditHistory& h, Map& m) {
+    bool changed = false;
+    ImGui::BeginDisabled(!h.canUndo());
+    if (ImGui::Button("Undo")) changed = h.undo(m);
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!h.canRedo());
+    if (ImGui::Button("Redo")) changed = h.redo(m);
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::TextDisabled("Ctrl+Z / Ctrl+Y");
+    return changed;
 }
 
 bool EditorPanel::handleRoadClick(RoadMap& m, Vector2 world) {

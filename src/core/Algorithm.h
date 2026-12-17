@@ -88,11 +88,34 @@ protected:
     Cost priority(NodeId id) const override;     // heuristic only, so the cost so far is ignored
 };
 
+// Dijkstra from both ends at once: forward from the start, backward from the goal over the
+// edges coming IN to each node, so one-way roads are followed the right way round.
+// Stops when the two frontiers prove no cheaper meeting is left (see step()), not when the
+// goal leaves the frontier. Weight and heuristic scale do nothing.
+class Bidirectional : public Pathfinder {                              // W4 (stretch)
+public:
+    std::string name() const override;
+    void start(const Graph& g, NodeId start, NodeId goal) override;   // also builds incoming_
+    bool step() override;                                              // one node, from the cheaper side
+private:
+    using Frontier = MinHeap<std::pair<Cost, NodeId>>;
+    void reach(NodeId id);                       // marks a newly reached node and checks for a meeting
+    bool shouldStop();                           // drops old entries, then: is the best route proven?
+    void finish();                               // joins the two halves into path_, or leaves it empty
+    std::vector<std::vector<Edge>> incoming_;    // incoming_[v] = edges u -> v, stored as {u, weight}
+    std::vector<Cost> distF_, distB_;            // cheapest known cost from the start / to the goal
+    std::vector<bool> doneF_, doneB_;            // expanded by the forward / backward search
+    std::vector<NodeId> parentB_;                // next node toward the goal (forward parents use parent_)
+    Frontier frontierF_, frontierB_;
+    Cost best_ = 0;                              // cheapest start -> goal cost seen so far
+    NodeId meet_ = -1;                           // where that route crosses; -1 = none yet
+};
+
 // Keeps these two functions all project long. W3: built on Factory<Pathfinder> inside Algorithm.cpp
 class PathfinderFactory {                                              // W1
 public:
     static std::unique_ptr<Pathfinder> create(const std::string& name);   // nullptr if unknown
-    static std::vector<std::string> names();                              // sorted; W1: BFS, Dijkstra; W2: + A*, DFS, Greedy
+    static std::vector<std::string> names();                              // sorted; W1: BFS, Dijkstra; W2: + A*, DFS, Greedy; W4: + Bidirectional
 };
 
 }

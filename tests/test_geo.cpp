@@ -277,6 +277,18 @@ static void testRouteStats() {
     assert(std::fabs(r.meters - 3 * 111.19) < 0.2);
     assert(std::fabs(r.seconds - 3 * 111.19 / (5 / 3.6)) < 0.2);
     assert((r.streets == std::vector<std::string>{"Main Street", "Footpath"}));   // the repeat is merged
+    // W4 turn-by-turn: Main Street's two edges become one step of 222 m, then the footpath's 111 m
+    assert(r.steps.size() == 2 && r.steps[0].street == "Main Street" && r.steps[1].street == "Footpath");
+    assert(std::fabs(r.steps[0].meters - 2 * 111.19) < 0.2 && std::fabs(r.steps[1].meters - 111.19) < 0.1);
+    assert(places.describe(m, {}, pf::TravelMode::Walk).steps.empty());
+    assert(places.describe(m, {n2}, pf::TravelMode::Walk).steps.empty());
+    // An edge with no street name (here: removed from streetOf) stays in the step before it
+    pf::RoadMap noName = m;
+    noName.streetOf.erase({n2, n3});
+    const pf::RouteStats gap = places.describe(noName, {n1, n2, n3, n4}, pf::TravelMode::Walk);
+    assert(gap.steps.size() == 2 && std::fabs(gap.steps[0].meters - 2 * 111.19) < 0.2);
+    noName.streetOf.erase({n1, n2});                      // and a nameless first edge gets a label
+    assert(places.describe(noName, {n1, n2, n3, n4}, pf::TravelMode::Walk).steps.front().street == "Unnamed road");
     const pf::RouteStats none = places.describe(m, {}, pf::TravelMode::Walk);
     assert(none.meters == 0 && none.seconds == 0 && none.streets.empty());
     assert(places.describe(m, {n2}, pf::TravelMode::Walk).meters == 0);
@@ -311,6 +323,20 @@ static void testRouteStats() {
                   << (mode == pf::TravelMode::Walk ? "walking" : "driving") << ": " << s.meters << " m, "
                   << std::setprecision(1) << s.seconds / 60 << " min\n   via ";
         for (std::size_t i = 0; i < s.streets.size(); ++i) std::cout << (i ? ", " : "") << s.streets[i];
+        std::cout << std::endl;
+
+        // W4 turn-by-turn on the real route: the steps cover the whole distance, each street
+        // change starts a new step, and no step is empty
+        double total = 0;
+        for (std::size_t i = 0; i < s.steps.size(); ++i) {
+            total += s.steps[i].meters;
+            assert(s.steps[i].meters > 0);
+            if (i > 0) assert(s.steps[i].street != s.steps[i - 1].street);
+        }
+        assert(!s.steps.empty() && std::fabs(total - s.meters) < 0.1);
+        std::cout << "   " << s.steps.size() << " steps:";
+        for (const pf::DirectionStep& step : s.steps)
+            std::cout << " " << step.street << " " << std::setprecision(0) << step.meters << " m;";
         std::cout << std::endl;
     }
     std::cout << "Route stats tests passed!" << std::endl;

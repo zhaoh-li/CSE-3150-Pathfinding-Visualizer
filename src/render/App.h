@@ -1,5 +1,6 @@
 #pragma once
 #include "Layout.h"
+#include "RaceView.h"
 #include "Renderer.h"
 #include "EditorPanel.h"
 #include "UI.h"
@@ -38,6 +39,8 @@ private:
     std::optional<NodeId> nodeUnderMouse() const;  // W2  grid: the open cell under the mouse;
                                                    // W3  road map: the nearest road point
     void paintStroke(std::pair<int, int> to);      // W2  paints from the last drag position to `to`
+    void endStroke();                              // W4  a drag ended: its changes become one undo step
+    void mapEdited();                              // W4  after an undo / redo: rebuild the graph, restart
     void placeGridMarkers();                       // W3  start / goal in the grid's corners, no stops
     void resetSearch();                            // W3  drops pf_ and the result: call BEFORE a graph changes
     void setSource(MapSource s);                   // W3  grid or campus walk / drive; markers to defaults
@@ -46,6 +49,10 @@ private:
     float heuristicScale() const;                  // W3  1 on the grid, E's scale on a road map
     Path shownRoute() const;                       // W3  for D's route stats
     std::vector<std::string> legLabels() const;    // W3  the panel's Legs list
+    bool racing() const;                           // W4  race mode is on
+    bool stepSearch();                             // W4  one step of the search (or every racer); false when done
+    void drawRace(const Graph& g);                 // W4  one tile per racer and the dividers
+    void drawRaceLabels();                         // W4  a label per tile (inside the ImGui frame)
 
     Map map_;                                      // W1
     GridGraph graph_{0, 0};                        // W1
@@ -59,6 +66,9 @@ private:
     TerrainBrush brush_;                           // W2  D's brush
     EditorPanel editor_;                           // W2  D's brush controls, shown in the panel
     std::optional<std::pair<int, int>> lastPaint_; // W2  where the current drag painted last
+    EditHistory history_;                          // W4  D's undo / redo for painting (grid map only)
+    std::optional<Map> strokeBefore_;              // W4  the map as it was when the current drag began
+    bool undoClicked_ = false;                     // W4  set by D's Undo / Redo buttons, handled in update()
     std::unique_ptr<Problem> problem_;             // W2
     std::optional<ProblemResult> result_;          // W2  the last solve, until something changes
     std::string shownMode_ = "Shortest path";      // W2  the mode last frame, to notice a switch
@@ -68,6 +78,7 @@ private:
     bool gridMapLoaded_ = false;                   // W3  set by D's Load button, handled in update()
     bool markersMoved_ = false;                    // W3  set by D's place picker, handled in update()
     std::unique_ptr<Pathfinder> pf_;               // W1
+    RaceView race_;                                // W4  race mode's searches (pf_ is unused while racing)
     bool searchDone_ = false;                      // W1  step() returned false
     float stepBudget_ = 0.0f;                      // W1  steps owed at the chosen speed (time accumulator)
     float appliedWeight_ = 1.0f;                   // W2  the weight the current search was started with

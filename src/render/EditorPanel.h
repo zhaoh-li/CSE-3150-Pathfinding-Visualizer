@@ -1,4 +1,5 @@
 #pragma once
+#include "editor/EditHistory.h"   // W4
 #include "editor/TerrainBrush.h"
 #include "editor/RoadEditor.h"     // W3
 #include "geo/Places.h"            // W3
@@ -16,6 +17,8 @@ public:
     bool drawFileButtons(Map& m);                                                  // W3  grid maps only
     bool drawPlacePicker(const RoadMap& m, NodeId& start, NodeId& goal);           // W3  From / To lists
     void drawRouteStats(const RoadMap& m, const Path& p, TravelMode mode) const;   // W3  uses Places::describe
+                                                                                   // W4  + E's turn-by-turn steps
+    bool drawUndoButtons(EditHistory& h, Map& m);                                  // W4  true if the map changed
     // Toggles the road nearest a click (in the road map's x / y meters). The App must drop its
     // search before calling this, because the graph changes.
     bool handleRoadClick(RoadMap& m, Vector2 world);                               // W3
