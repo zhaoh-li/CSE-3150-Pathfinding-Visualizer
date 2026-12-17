@@ -2,6 +2,7 @@
 #include "core/RunStats.h"
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace pf {
@@ -29,6 +30,8 @@ public:
         std::string mode = "Shortest path";                        // W2  "Shortest path" or a problemFactory() name
         bool  solve = false;                                       // W2  one-frame: Solve in a problem mode
         MapSource source = MapSource::Grid;                        // W3
+        // W4  race mode: the ticked algorithms, in the panel's order (at least 2)
+        std::vector<std::string> racers{"A*", "Greedy"};
         int highlightLeg = -1;                                     // W3  the leg under the mouse in the Legs
                                                                    //     list, else the clicked one; -1 = none
     };
@@ -57,6 +60,16 @@ public:
     //     A clicked leg stays highlighted until it's clicked again or the result is cleared.
     void setLegs(std::vector<std::string> labels);
     void clearLegSelection() { clickedLeg_ = -1; settings_.highlightLeg = -1; }
+    // W4  race mode: one row per racer, set each frame; empty = not racing
+    struct RaceRow {
+        std::string name;
+        RunStats stats;
+        bool done = false;          // false: cost shows as "-"
+        int place = 0;              // 1 = finished first; 0 = still running or no route
+        bool cheapest = false;
+    };
+    void setRaceStats(std::vector<RaceRow> rows) { raceStats_ = std::move(rows); }
+    void setRacers(std::vector<std::string> names) { settings_.racers = std::move(names); }   // shows the fallback
 private:
     Settings settings_;      // what persists between frames; the one-frame flags are cleared each frame
     SearchStatus status_ = SearchStatus::Ready;
@@ -65,6 +78,7 @@ private:
     std::vector<std::string> mapTypes_;
     std::string message_;
     std::vector<std::string> legs_;
+    std::vector<RaceRow> raceStats_;   // W4
     int clickedLeg_ = -1;
     float scale_ = 1.0f;     // W3  sizes the code sets itself (buttons, color squares) use it too
 };

@@ -52,9 +52,9 @@ void Renderer::useGrid(const Map& m) {
     if (refit) fitView();
 }
 
-// Largest zoom that shows the whole map, centred in the map area
+// Largest zoom that shows the whole map, centred in the map area (one tile of it in race mode)
 void Renderer::fitView() {
-    const float w = static_cast<float>(mapWidth()), h = static_cast<float>(mapHeight());
+    const float w = static_cast<float>(viewWidth()), h = static_cast<float>(viewHeight());
     fitZoom_ = std::min(w / std::max(worldSize_.x, 1.0f), h / std::max(worldSize_.y, 1.0f));
     camera_ = Camera2D{Vector2{w / 2, h / 2}, Vector2{worldSize_.x / 2, worldSize_.y / 2}, 0.0f, fitZoom_};
 }
@@ -227,13 +227,59 @@ void Renderer::drawResult(const Graph& g, const ProblemResult& r, int highlight)
     }
 }
 
-Vector2 Renderer::screenToWorld(Vector2 mouse) const { return GetScreenToWorld2D(mouse, camera_); }
+// W4: every tile uses the camera as if it were tile 0, so a position in another tile is moved back
+// to tile 0 first. That's the only place the tiles touch clicks.
+int Renderer::viewWidth() const { return std::max(1, mapWidth() / cols_); }
+int Renderer::viewHeight() const { return std::max(1, mapHeight() / rows_); }
+
+Vector2 Renderer::tileCorner(int tile) const {
+    return Vector2{static_cast<float>((tile % cols_) * viewWidth()), static_cast<float>((tile / cols_) * viewHeight())};
+}
+
+Vector2 Renderer::localMouse(Vector2 mouse) const {
+    const int col = std::clamp(static_cast<int>(mouse.x) / viewWidth(), 0, cols_ - 1);
+    const int row = std::clamp(static_cast<int>(mouse.y) / viewHeight(), 0, rows_ - 1);
+    mouse.x -= static_cast<float>(col * viewWidth());
+    mouse.y -= static_cast<float>(row * viewHeight());
+    return mouse;
+}
+
+void Renderer::setTiles(int count) {
+    const int cols = count <= 1 ? 1 : count == 4 ? 2 : std::min(count, 3);
+    const int rows = count <= 3 ? 1 : 2;
+    if (cols == cols_ && rows == rows_) return;
+    cols_ = cols;
+    rows_ = rows;
+    fitView();
+}
+
+void Renderer::drawDividers() {
+    for (int c = 1; c < cols_; ++c) DrawRectangle(c * viewWidth() - 1, 0, 2, mapHeight(), kRaceDivider);
+    for (int r = 1; r < rows_; ++r) DrawRectangle(0, r * viewHeight() - 1, mapWidth(), 2, kRaceDivider);
+}
+
+void Renderer::drawRaceLabel(int tile, const std::string& title, const std::string& detail,
+                             const std::string& badge, Color badgeColor) {
+    // Smaller text when three tiles share a row, so the label fits a narrow tile
+    const int size = static_cast<int>((cols_ >= 3 ? 14 : 16) * uiScale()), pad = 6, gap = 4;
+    const Vector2 corner = tileCorner(tile);
+    const int x = static_cast<int>(corner.x) + 8, y = static_cast<int>(corner.y) + 8;
+    const std::string* lines[] = {&title, &detail, &badge};
+    const int count = badge.empty() ? 2 : 3;
+    int w = 0;
+    for (int i = 0; i < count; ++i) w = std::max(w, MeasureText(lines[i]->c_str(), size));
+    DrawRectangle(x, y, w + 2 * pad, count * (size + gap) - gap + 2 * pad, kCreditBackground);
+    for (int i = 0; i < count; ++i)
+        DrawText(lines[i]->c_str(), x + pad, y + pad + i * (size + gap), size, i == 2 ? badgeColor : kCreditText);
+}
+
+Vector2 Renderer::screenToWorld(Vector2 mouse) const { return GetScreenToWorld2D(localMouse(mouse), camera_); }
 
 void Renderer::updateCamera() {
     // Zoom with the wheel, toward the cursor: the world point under the cursor stays put
     const float wheel = GetMouseWheelMove();
     if (wheel != 0.0f) {
-        const Vector2 mouse = GetMousePosition();
+        const Vector2 mouse = localMouse(GetMousePosition());   // W4: the same spot in any tile
         camera_.target = GetScreenToWorld2D(mouse, camera_);
         camera_.offset = mouse;
         camera_.zoom = std::clamp(camera_.zoom * (1.0f + 0.1f * wheel), fitZoom_ * kMinZoom,
@@ -247,9 +293,14 @@ void Renderer::updateCamera() {
     }
 }
 
-void Renderer::beginWorld() {
-    BeginScissorMode(0, 0, mapWidth(), mapHeight());   // never draw under the panel
-    BeginMode2D(camera_);
+void Renderer::beginWorld(int tile) {
+    const Vector2 corner = tileCorner(tile);
+    // never draw under the panel (or in another tile)
+    BeginScissorMode(static_cast<int>(corner.x), static_cast<int>(corner.y), viewWidth(), viewHeight());
+    Camera2D camera = camera_;
+    camera.offset.x += corner.x;                               // another tile: same view, moved over
+    camera.offset.y += corner.y;
+    BeginMode2D(camera);
 }
 
 void Renderer::endWorld() {

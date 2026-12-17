@@ -1,5 +1,6 @@
 #pragma once
 #include "Layout.h"
+#include "RaceView.h"
 #include "Renderer.h"
 #include "EditorPanel.h"
 #include "UI.h"
@@ -48,6 +49,9 @@ private:
     float heuristicScale() const;                  // W3  1 on the grid, E's scale on a road map
     Path shownRoute() const;                       // W3  for D's route stats
     std::vector<std::string> legLabels() const;    // W3  the panel's Legs list
+    bool racing() const;                           // W4  race mode is on
+    bool stepSearch();                             // W4  one step of the search (or every racer); false when done
+    void drawRace(const Graph& g);                 // W4  one tile per racer, the dividers and the labels
 
     Map map_;                                      // W1
     GridGraph graph_{0, 0};                        // W1
@@ -73,6 +77,7 @@ private:
     bool gridMapLoaded_ = false;                   // W3  set by D's Load button, handled in update()
     bool markersMoved_ = false;                    // W3  set by D's place picker, handled in update()
     std::unique_ptr<Pathfinder> pf_;               // W1
+    RaceView race_;                                // W4  race mode's searches (pf_ is unused while racing)
     bool searchDone_ = false;                      // W1  step() returned false
     float stepBudget_ = 0.0f;                      // W1  steps owed at the chosen speed (time accumulator)
     float appliedWeight_ = 1.0f;                   // W2  the weight the current search was started with

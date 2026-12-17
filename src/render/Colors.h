@@ -27,6 +27,7 @@ constexpr Color kFootpath{95, 95, 108, 255};            // dimmer and thinner th
 constexpr Color kBlockedRoad{230, 40, 40, 255};
 constexpr Color kCreditBackground{0, 0, 0, 150};
 constexpr Color kCreditText{235, 235, 235, 255};
+constexpr Color kRaceDivider{200, 200, 210, 255};       // W4  the lines between the race tiles
 // One color per waypoint leg, repeating
 constexpr Color kLegColors[] = {{255, 140, 0, 255}, {0, 200, 220, 255}, {230, 70, 200, 255},
                                 {120, 220, 60, 255}, {255, 220, 40, 255}};
