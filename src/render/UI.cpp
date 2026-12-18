@@ -24,12 +24,16 @@ void hint(const char* text) {
     ImGui::PopStyleColor();
 }
 
-// One row of the legend: a small color square and its label
+// One row of the legend: a small color square and its label.
+// The square gets its own ID scope: ImGui identifies widgets by label, so a square labelled
+// "Start" or "Goal" would clash with the Mouse section's radio buttons of the same name.
 void legendItem(const char* label, Color c, float scale) {
-    ImGui::ColorButton(label, toImGui(c),
+    ImGui::PushID(label);
+    ImGui::ColorButton("##color", toImGui(c),
                        ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop |
                            ImGuiColorEditFlags_AlphaPreview,
                        ImVec2(14 * scale, 14 * scale));
+    ImGui::PopID();
     ImGui::SameLine();
     ImGui::TextUnformatted(label);
 }
